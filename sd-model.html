@@ -1,0 +1,1347 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>How a system dynamics model is built</title>
+    <style>
+      :root {
+        --ink: #2f3437;
+        --muted: #62675f;
+        --teal: #4a9aa6;
+        --teal-dk: #235f69;
+        --tint: #e9f4f5;
+        --navy: #1d3f6e;
+        --line: #c9d6d8;
+        --base: #7c827d;
+        --kits: #f47230;
+        --both: #257de0;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html,
+      body {
+        height: 100%;
+        background: #1b1f22;
+      }
+      body {
+        font-family:
+          Calibri,
+          Carlito,
+          "Segoe UI",
+          system-ui,
+          -apple-system,
+          sans-serif;
+        color: var(--ink);
+        overflow: hidden;
+      }
+      .slide {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 1600px;
+        height: 900px;
+        margin: -450px 0 0 -800px;
+        background: #fff;
+        display: none;
+        overflow: hidden;
+        transform: scale(var(--s, 1));
+      }
+      .slide.on {
+        display: block;
+      }
+      h1 {
+        position: absolute;
+        left: 64px;
+        right: 64px;
+        top: 48px;
+        font-size: 46px;
+        line-height: 1.12;
+        letter-spacing: -0.01em;
+        text-wrap: balance;
+      }
+      .lead {
+        position: absolute;
+        left: 64px;
+        top: 112px;
+        width: 1300px;
+        font-size: 25px;
+        line-height: 1.35;
+        color: var(--muted);
+      }
+      .body {
+        position: absolute;
+        left: 64px;
+        right: 64px;
+        top: 190px;
+        bottom: 90px;
+      }
+      .f {
+        transition: opacity 0.3s;
+      }
+      .f.hide {
+        opacity: 0;
+        visibility: hidden;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .f {
+          transition: none;
+        }
+      }
+      nav {
+        position: absolute;
+        left: 64px;
+        right: 64px;
+        bottom: 20px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        border-top: 1px solid var(--line);
+        padding-top: 10px;
+      }
+      nav button {
+        font: inherit;
+        font-size: 18px;
+        color: var(--muted);
+        background: none;
+        border: 0;
+        padding: 6px 12px;
+        border-radius: 6px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      nav button:hover {
+        background: var(--tint);
+      }
+      nav button[aria-current] {
+        color: #fff;
+        background: var(--teal-dk);
+        font-weight: 700;
+      }
+      nav .sp {
+        flex: 1;
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 3px solid var(--both);
+        outline-offset: 2px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 24px;
+        line-height: 1.3;
+      }
+      th {
+        text-align: left;
+        font-size: 20px;
+        color: var(--muted);
+        font-weight: 700;
+        padding: 0 20px 10px 0;
+        border-bottom: 2px solid var(--teal);
+      }
+      td {
+        padding: 13px 20px 13px 0;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+      .n {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      code {
+        font-family: Menlo, Consolas, monospace;
+        font-size: 21px;
+        color: var(--navy);
+      }
+      svg {
+        display: block;
+        font-family: inherit;
+      }
+      svg text {
+        fill: var(--ink);
+      }
+      /* title */
+      .cover {
+        background: var(--teal-dk);
+        color: #fff;
+      }
+      .cover h1 {
+        top: 210px;
+        right: auto;
+        width: 1050px;
+        font-size: 88px;
+        line-height: 1.04;
+      }
+      .cover p {
+        position: absolute;
+        left: 64px;
+        top: 450px;
+        width: 900px;
+        font-size: 32px;
+        line-height: 1.4;
+      }
+      .cover nav {
+        border-color: #ffffff55;
+      }
+      .cover nav button {
+        color: #fff;
+      }
+      .cover nav button:hover {
+        background: #ffffff22;
+      }
+      /* question */
+      .q {
+        position: absolute;
+        left: 0;
+        top: 30px;
+        width: 660px;
+        font-size: 42px;
+        line-height: 1.25;
+        font-weight: 700;
+        color: var(--teal-dk);
+      }
+      .bd {
+        position: absolute;
+        right: 0;
+        top: 30px;
+        width: 720px;
+      }
+      .bd dt {
+        font-size: 24px;
+        font-weight: 700;
+        color: var(--teal-dk);
+      }
+      .bd dd {
+        font-size: 26px;
+        line-height: 1.4;
+        padding: 4px 0 22px;
+        margin-bottom: 22px;
+        border-bottom: 1px solid var(--line);
+      }
+      .bd dd:last-child {
+        border: 0;
+      }
+      /* diagrams */
+      .lk {
+        fill: none;
+        stroke: var(--teal);
+        stroke-width: 3;
+      }
+      .nd {
+        fill: var(--tint);
+      }
+      .st {
+        fill: #fff;
+        stroke: var(--navy);
+        stroke-width: 4;
+      }
+      .pipe {
+        stroke: var(--navy);
+        stroke-width: 8;
+        fill: none;
+      }
+      .vl {
+        fill: var(--navy);
+      }
+      .cl {
+        fill: #dde7f2;
+      }
+      .b {
+        font-weight: 700;
+      }
+      .sg {
+        font-size: 34px;
+        font-weight: 700;
+      }
+      /* charts */
+      .row {
+        display: flex;
+        gap: 52px;
+      }
+      .ch {
+        width: 710px;
+        position: relative;
+      }
+      .ch h2 {
+        font-size: 24px;
+        margin-bottom: 6px;
+      }
+      .ch .ax {
+        font-size: 18px;
+        fill: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .tip {
+        position: absolute;
+        pointer-events: none;
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 8px 12px;
+        font-size: 19px;
+        line-height: 1.4;
+        box-shadow: 0 4px 14px #0002;
+        white-space: nowrap;
+        display: none;
+      }
+      .key {
+        display: inline-block;
+        width: 24px;
+        height: 4px;
+        border-radius: 2px;
+        vertical-align: middle;
+        margin-right: 10px;
+      }
+      .leg {
+        display: flex;
+        gap: 38px;
+        font-size: 22px;
+        margin-bottom: 16px;
+      }
+      .ctl {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 44px;
+        margin-bottom: 24px;
+      }
+      .ctl label {
+        font-size: 22px;
+        display: block;
+      }
+      .ctl b {
+        float: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .ctl input {
+        width: 100%;
+        height: 28px;
+        margin-top: 6px;
+        accent-color: var(--both);
+      }
+      #say {
+        font-size: 26px;
+        line-height: 1.35;
+        margin-top: 14px;
+      }
+      .two {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 80px;
+        font-size: 27px;
+        line-height: 1.4;
+      }
+      .two h2 {
+        font-size: 28px;
+        color: var(--teal-dk);
+        border-bottom: 2px solid var(--teal);
+        padding-bottom: 10px;
+      }
+      .two li {
+        list-style: none;
+        padding: 17px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      @media print {
+        @page {
+          size: 1600px 900px;
+          margin: 0;
+        }
+        html,
+        body {
+          height: auto;
+          background: #fff;
+          overflow: visible;
+        }
+        .slide {
+          display: block;
+          position: relative;
+          left: 0;
+          top: 0;
+          margin: 0;
+          transform: none;
+          break-after: page;
+        }
+        .f.hide {
+          opacity: 1;
+          visibility: visible;
+        }
+        * {
+          print-color-adjust: exact;
+          -webkit-print-color-adjust: exact;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <section class="slide cover">
+      <h1>How a system dynamics model is built</h1>
+      <p>
+        Eight steps, from a question to a policy experiment. The worked example
+        is colorectal cancer screening in Hungary.
+      </p>
+    </section>
+
+    <section class="slide" data-step="Question">
+      <h1>Start with a question about change over time</h1>
+      <p class="lead">
+        The question decides what belongs in the model. Everything else stays
+        out.
+      </p>
+      <div class="body">
+        <p class="q">
+          If test kits were mailed to everyone invited, would participation rise
+          and stay high, or would colonoscopy capacity get in the way?
+        </p>
+        <dl class="bd">
+          <dt>What should change</dt>
+          <dd>
+            Participation: today about 26% of invited people return a test
+          </dd>
+          <dt>Time horizon</dt>
+          <dd>2025 to 2040, because prevention takes years to show</dd>
+          <dt>Inside the model</dt>
+          <dd>
+            Participation, the colonoscopy queue, lesions removed, visible
+            cancer cases
+          </dd>
+          <dt>Left out for now</dt>
+          <dd>
+            Age, sex and county differences, costs, staffing, repeat screening
+            history
+          </dd>
+        </dl>
+      </div>
+    </section>
+
+    <section class="slide" data-step="Loops">
+      <h1>Map what drives what, and look for closed loops</h1>
+      <p class="lead">
+        A plus means both move in the same direction. A minus means they move in
+        opposite directions.
+      </p>
+      <div class="body">
+        <svg
+          viewBox="0 0 1472 610"
+          width="1472"
+          height="610"
+          role="img"
+          aria-label="Causal loop diagram with two balancing loops around participation: one through the colonoscopy queue, one through visible cancer cases"
+        >
+          <defs>
+            <marker
+              id="a"
+              viewBox="0 0 10 10"
+              refX="9"
+              refY="5"
+              markerWidth="5"
+              markerHeight="5"
+              orient="auto-start-reverse"
+            >
+              <path d="M0 0L10 5L0 10z" fill="#4a9aa6" />
+            </marker>
+          </defs>
+          <g font-size="25" text-anchor="middle">
+            <g class="f" data-f="1">
+              <path
+                class="lk"
+                marker-end="url(#a)"
+                d="M690 262Q640 120 522 108"
+              />
+              <text class="sg" x="650" y="130">+</text>
+              <path class="lk" marker-end="url(#a)" d="M400 142L400 426" />
+              <text class="sg" x="372" y="412">+</text>
+              <path
+                class="lk"
+                marker-end="url(#a)"
+                d="M500 462Q640 450 690 342"
+              />
+              <text class="sg" x="706" y="386">−</text>
+              <rect class="nd" x="280" y="72" width="240" height="68" rx="10" />
+              <text x="400" y="114">People waiting</text>
+              <rect
+                class="nd"
+                x="300"
+                y="430"
+                width="200"
+                height="68"
+                rx="10"
+              />
+              <text x="400" y="472">Waiting time</text>
+              <text class="b" x="516" y="278" font-size="26">Queue loop</text>
+              <text x="516" y="312" font-size="22">balancing</text>
+            </g>
+            <g class="f" data-f="2">
+              <path
+                class="lk"
+                marker-end="url(#a)"
+                d="M782 262Q820 120 936 108"
+              />
+              <text class="sg" x="826" y="130">+</text>
+              <path
+                class="lk"
+                marker-end="url(#a)"
+                d="M1180 108Q1300 120 1318 260"
+              />
+              <text class="sg" x="1342" y="246">−</text>
+              <text x="1330" y="142" font-size="22" text-anchor="start">
+                takes years
+              </text>
+              <path
+                class="lk"
+                marker-end="url(#a)"
+                d="M1318 336Q1300 455 1164 463"
+              />
+              <text class="sg" x="1180" y="440">+</text>
+              <path
+                class="lk"
+                marker-end="url(#a)"
+                d="M960 463Q820 450 782 342"
+              />
+              <text class="sg" x="766" y="386">+</text>
+              <rect class="nd" x="940" y="72" width="240" height="68" rx="10" />
+              <text x="1060" y="114">Lesions removed</text>
+              <rect
+                class="nd"
+                x="1180"
+                y="264"
+                width="280"
+                height="68"
+                rx="10"
+              />
+              <text x="1320" y="306">Visible cancer cases</text>
+              <rect
+                class="nd"
+                x="960"
+                y="430"
+                width="200"
+                height="68"
+                rx="10"
+              />
+              <text x="1060" y="472">Perceived risk</text>
+              <text class="b" x="1014" y="278" font-size="26">
+                Invisible success loop
+              </text>
+              <text x="1014" y="312" font-size="22">balancing</text>
+            </g>
+            <g class="f" data-f="3">
+              <path class="lk" marker-end="url(#a)" d="M232 464L296 464" />
+              <text class="sg" x="264" y="446">−</text>
+              <rect
+                x="2"
+                y="430"
+                width="230"
+                height="68"
+                rx="10"
+                fill="#fff"
+                stroke="#235f69"
+                stroke-width="2"
+              />
+              <text x="117" y="472" font-size="23">Colonoscopy capacity</text>
+              <path class="lk" marker-end="url(#a)" d="M736 516L736 342" />
+              <text class="sg" x="712" y="502">+</text>
+              <rect
+                x="626"
+                y="518"
+                width="220"
+                height="68"
+                rx="10"
+                fill="#fff"
+                stroke="#235f69"
+                stroke-width="2"
+              />
+              <text x="736" y="560" font-size="23">Mailed test kits</text>
+            </g>
+            <rect
+              x="626"
+              y="266"
+              width="220"
+              height="72"
+              rx="10"
+              fill="#235f69"
+            />
+            <text class="b" x="736" y="311" style="fill: #fff" font-size="28">
+              Participation
+            </text>
+          </g>
+        </svg>
+      </div>
+    </section>
+
+    <section class="slide" data-step="Stocks">
+      <h1>Sort the variables into stocks and flows</h1>
+      <p class="lead">
+        Freeze time. Whatever you can still count is a stock (box). Whatever is
+        measured per year is a flow (valve).
+      </p>
+      <div class="body">
+        <svg
+          viewBox="0 0 1472 600"
+          width="1472"
+          height="600"
+          role="img"
+          aria-label="Stock and flow diagram with three stocks: waiting for colonoscopy, lesions removed, and participation"
+        >
+          <defs>
+            <marker
+              id="p"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="3"
+              markerHeight="3"
+              orient="auto"
+            >
+              <path d="M0 0L10 5L0 10z" fill="#1d3f6e" />
+            </marker>
+          </defs>
+          <g font-size="24" text-anchor="middle">
+            <g class="f" data-f="1">
+              <path class="pipe" marker-end="url(#p)" d="M70 130H336" />
+              <circle class="cl" cx="46" cy="130" r="28" />
+              <path class="vl" d="M196 108L244 152V108L196 152z" />
+              <text x="220" y="88">new referrals</text>
+              <path class="pipe" marker-end="url(#p)" d="M602 130H850" />
+              <circle class="cl" cx="880" cy="130" r="28" />
+              <path class="vl" d="M716 108L764 152V108L716 152z" />
+              <text x="740" y="88">colonoscopies done</text>
+              <path class="pipe" marker-end="url(#p)" d="M1010 130H1206" />
+              <circle class="cl" cx="990" cy="130" r="28" />
+              <path class="vl" d="M1076 108L1124 152V108L1076 152z" />
+              <text x="1088" y="88">lesions found</text>
+              <path class="pipe" marker-end="url(#p)" d="M560 450H336" />
+              <circle class="cl" cx="584" cy="450" r="28" />
+              <path class="vl" d="M426 428L474 472V428L426 472z" />
+              <text x="466" y="394">change in participation</text>
+            </g>
+            <g class="f" data-f="2">
+              <path
+                class="lk"
+                marker-end="url(#a)"
+                d="M200 398Q196 270 217 162"
+              />
+              <path class="lk" marker-end="url(#a)" d="M92 240L192 162" />
+              <text x="74" y="268">people invited</text>
+              <path
+                class="lk"
+                marker-end="url(#a)"
+                d="M762 152Q915 270 1078 162"
+              />
+              <path class="lk" marker-end="url(#a)" d="M500 184L536 270" />
+              <text x="552" y="300">waiting time</text>
+              <path class="lk" marker-end="url(#a)" d="M740 226V162" />
+              <path class="lk" marker-end="url(#a)" d="M682 256L628 284" />
+              <text x="740" y="254">capacity</text>
+              <path
+                class="lk"
+                marker-end="url(#a)"
+                d="M624 308Q760 330 826 420"
+              />
+              <path class="lk" marker-end="url(#a)" d="M1336 184V422" />
+              <text x="1336" y="456">visible cancer cases</text>
+              <path class="lk" marker-end="url(#a)" d="M1218 450H976" />
+              <text x="852" y="456">target participation</text>
+              <path
+                class="lk"
+                marker-end="url(#a)"
+                d="M852 474Q660 600 458 484"
+              />
+              <text x="1062" y="536">mailed kits</text>
+              <path class="lk" marker-end="url(#a)" d="M996 524L918 472" />
+            </g>
+            <rect class="st" x="340" y="80" width="260" height="100" />
+            <text class="b" x="470" y="122">Waiting for</text>
+            <text class="b" x="470" y="152">colonoscopy</text>
+            <rect class="st" x="1210" y="80" width="252" height="100" />
+            <text class="b" x="1336" y="138">Lesions removed</text>
+            <rect class="st" x="62" y="400" width="270" height="100" />
+            <text class="b" x="197" y="458">Participation</text>
+          </g>
+        </svg>
+      </div>
+    </section>
+
+    <section class="slide" data-step="Equations">
+      <h1>Turn every box and valve into an equation</h1>
+      <p class="lead">
+        A stock adds up its flows. A flow is a rule that depends on the stocks.
+        Vensim or PySD does the solving.
+      </p>
+      <div class="body">
+        <table>
+          <tr>
+            <th style="width: 290px">Variable</th>
+            <th>Equation</th>
+            <th style="width: 210px">Unit</th>
+          </tr>
+          <tr>
+            <td><b>Waiting for colonoscopy</b></td>
+            <td>
+              <code>previous + (new referrals − colonoscopies done) × dt</code>
+            </td>
+            <td>people</td>
+          </tr>
+          <tr>
+            <td><b>Lesions removed</b></td>
+            <td><code>previous + lesions found × dt</code></td>
+            <td>people treated</td>
+          </tr>
+          <tr>
+            <td><b>Participation</b></td>
+            <td>
+              <code
+                >previous + (target − participation) / adjustment time ×
+                dt</code
+              >
+            </td>
+            <td>share of invited</td>
+          </tr>
+          <tr>
+            <td>New referrals</td>
+            <td>
+              <code>invited × participation × positivity × adherence</code>
+            </td>
+            <td>people / year</td>
+          </tr>
+          <tr>
+            <td>Colonoscopies done</td>
+            <td><code>min(capacity, waiting / shortest wait)</code></td>
+            <td>people / year</td>
+          </tr>
+          <tr>
+            <td>Lesions found</td>
+            <td><code>colonoscopies done × detection rate</code></td>
+            <td>people / year</td>
+          </tr>
+          <tr>
+            <td>Visible cancer cases</td>
+            <td><code>10,000 − lesions removed × progression rate</code></td>
+            <td>people / year</td>
+          </tr>
+          <tr>
+            <td>Target participation</td>
+            <td>
+              <code
+                >reference × (visible cases / 10,000) / (1 + 5% × months over
+                1)</code
+              >
+            </td>
+            <td>share of invited</td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <section class="slide" data-step="Numbers">
+      <h1>Give every constant a number, and admit which are guesses</h1>
+      <div class="body" style="top: 150px">
+        <table>
+          <tr>
+            <th style="width: 400px">Constant</th>
+            <th class="n" style="width: 200px">Value</th>
+            <th style="padding-left: 50px">Where it comes from</th>
+          </tr>
+          <tr>
+            <td>Reference participation</td>
+            <td class="n">26%</td>
+            <td style="padding-left: 50px">
+              <b>Data.</b> 25.6% of invited people, 2024 press figure
+            </td>
+          </tr>
+          <tr>
+            <td>Detection rate</td>
+            <td class="n">50%</td>
+            <td style="padding-left: 50px">
+              <b>Data.</b> 1,739 screening colonoscopies (Magyar et al. 2024)
+            </td>
+          </tr>
+          <tr>
+            <td>Cancer cases without the programme</td>
+            <td class="n">10,000 / year</td>
+            <td style="padding-left: 50px">
+              <b>Data, rounded.</b> More than 10,000 new cases a year today
+            </td>
+          </tr>
+          <tr>
+            <td>Colonoscopy adherence</td>
+            <td class="n">60%</td>
+            <td style="padding-left: 50px">
+              <b>Borrowed.</b> Assumption in the MISCAN-Colon Hungary model
+            </td>
+          </tr>
+          <tr>
+            <td>People invited</td>
+            <td class="n">625,000 / year</td>
+            <td style="padding-left: 50px">
+              <b>Estimate.</b> Half of about 2.5 million people, every two years
+            </td>
+          </tr>
+          <tr>
+            <td>Positive tests</td>
+            <td class="n">10%</td>
+            <td style="padding-left: 50px">
+              <b>Estimate.</b> The pilot found about 13%, with a different
+              cut-off
+            </td>
+          </tr>
+          <tr>
+            <td>Colonoscopy capacity</td>
+            <td class="n">12,000 / year</td>
+            <td style="padding-left: 50px">
+              <b>Guess.</b> No public data, and the result depends on it
+            </td>
+          </tr>
+          <tr>
+            <td>Participation lost to waiting</td>
+            <td class="n">5% / month</td>
+            <td style="padding-left: 50px">
+              <b>Guess.</b> Applies to each month beyond the first
+            </td>
+          </tr>
+          <tr>
+            <td>Progression rate, adjustment time</td>
+            <td class="n">1% / year, 1 year</td>
+            <td style="padding-left: 50px">
+              <b>Guess.</b> The shortest wait, one month, follows the 4-week
+              rule
+            </td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <section class="slide" data-step="Run">
+      <h1>
+        Run it: mailed kits lift participation, then the queue pulls it back
+      </h1>
+      <div class="body" style="top: 136px">
+        <div class="leg">
+          <span
+            ><i class="key" style="background: var(--base)"></i>No change</span
+          ><span
+            ><i class="key" style="background: var(--kits)"></i>Mailed kits
+            (reference participation 40%)</span
+          ><span
+            ><i class="key" style="background: var(--both)"></i>Mailed kits and
+            capacity of 17,000</span
+          >
+        </div>
+        <div class="row">
+          <div class="ch" id="c1"></div>
+          <div class="ch" id="c2"></div>
+        </div>
+        <table style="margin-top: 18px; font-size: 22px" id="t1"></table>
+        <p style="font-size: 20px; color: var(--muted); margin-top: 12px">
+          Simulated with the illustrative numbers from step 5. This is not a
+          forecast.
+        </p>
+      </div>
+    </section>
+
+    <section class="slide" data-step="Test">
+      <h1>Try to break the model before trusting it</h1>
+      <p class="lead">
+        A model that only fits past data can still have the wrong structure, so
+        test the structure too.
+      </p>
+      <div class="body">
+        <table>
+          <tr>
+            <th style="width: 300px">Test</th>
+            <th style="width: 500px">What we did</th>
+            <th>What happened</th>
+          </tr>
+          <tr>
+            <td><b>Extreme values</b></td>
+            <td>Invite nobody</td>
+            <td>
+              The queue empties and no more lesions are found, as it should
+            </td>
+          </tr>
+          <tr>
+            <td><b>Time step</b></td>
+            <td>Halve the calculation step</td>
+            <td>Results barely move (wait in 2030 stays at 5.7 months)</td>
+          </tr>
+          <tr>
+            <td><b>Reality check</b></td>
+            <td>Compare tests per year with records</td>
+            <td>
+              The model gives about 162,000. Records show 141,000 to 179,000
+              patients a year in 2008–2021, for all stool blood tests
+            </td>
+          </tr>
+          <tr>
+            <td><b>Sensitivity</b></td>
+            <td>
+              Mailed kits, with 2% or 10% of participation lost per month of
+              waiting
+            </td>
+            <td>
+              The 2040 wait ranges from 9.4 to 2.5 months, but participation
+              still ends near 31–32%
+            </td>
+          </tr>
+          <tr>
+            <td><b>Remove a loop</b></td>
+            <td>Switch off invisible success, with kits and extra capacity</td>
+            <td>
+              Participation in 2040 is 40% instead of 36%: a slow, weaker loop
+            </td>
+          </tr>
+          <tr>
+            <td><b>Calibration</b></td>
+            <td>Fit the guesses to yearly programme data</td>
+            <td>
+              <b>Not done yet.</b> The data has to be requested from NNGYK
+            </td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <section class="slide" data-step="Policies">
+      <h1>Compare policies: capacity sets the ceiling</h1>
+      <div class="body" style="top: 136px">
+        <div class="ctl">
+          <label
+            >Reference participation <b id="o1"></b
+            ><input id="s1" type="range" min="20" max="60" step="1" value="40"
+          /></label>
+          <label
+            >Colonoscopy capacity per year <b id="o2"></b
+            ><input
+              id="s2"
+              type="range"
+              min="6000"
+              max="40000"
+              step="500"
+              value="12000"
+          /></label>
+          <label
+            >People invited per year <b id="o3"></b
+            ><input
+              id="s3"
+              type="range"
+              min="300000"
+              max="1250000"
+              step="25000"
+              value="625000"
+          /></label>
+        </div>
+        <div class="leg">
+          <span
+            ><i class="key" style="background: var(--base)"></i>No change</span
+          ><span
+            ><i class="key" style="background: var(--both)"></i>Your
+            policy</span
+          >
+        </div>
+        <div class="row">
+          <div class="ch" id="c3"></div>
+          <div class="ch" id="c4"></div>
+        </div>
+        <p id="say" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <section class="slide">
+      <h1>The first version is a draft, so go round again</h1>
+      <p class="lead">
+        Each test sends you back to an earlier step. The model improves by being
+        wrong in useful ways.
+      </p>
+      <div class="body" style="top: 210px">
+        <div class="two">
+          <div>
+            <h2>What this version suggests</h2>
+            <ul>
+              <li>
+                More participation only helps as far as colonoscopy capacity
+                allows
+              </li>
+              <li>
+                A campaign can look like a success for two years, then fade
+              </li>
+              <li>Capacity is the number most worth finding out</li>
+            </ul>
+          </div>
+          <div>
+            <h2>What the next version needs</h2>
+            <ul>
+              <li>
+                Yearly NNGYK data by county: invited, returned, positive,
+                colonoscopies, waiting time
+              </li>
+              <li>
+                Calibration on some of those years, and a check against the rest
+              </li>
+              <li>
+                A comparison with the published MISCAN-Colon Hungary results
+              </li>
+            </ul>
+          </div>
+        </div>
+        <p
+          style="
+            position: absolute;
+            bottom: 14px;
+            font-size: 18px;
+            line-height: 1.4;
+            color: var(--muted);
+          "
+        >
+          Sources: Kívés et al., Magyar Onkológia 2022 (test volumes); Magyar et
+          al. 2024 (detection rate); MISCAN-Colon Hungary cost-benefit study
+          (adherence); Rutka et al. 2017, 2020 (Csongrád pilot); OECD/EC cancer
+          profile 2025 (cases); 2024 press figures (participation).
+        </p>
+      </div>
+    </section>
+
+    <script>
+      // ---- model ----
+      function run(o) {
+        const c = Object.assign(
+          {
+            invited: 625000,
+            ref: 0.26,
+            pos: 0.1,
+            adh: 0.6,
+            cap: 12000,
+            detect: 0.5,
+            prog: 0.01,
+            cases: 10000,
+            loss: 0.05,
+            adjust: 1,
+            shortest: 1 / 12,
+            dt: 1 / 96,
+            years: 15,
+          },
+          o,
+        );
+        let Q = 800,
+          L = 0,
+          P = 0.26;
+        const out = [],
+          every = Math.round(0.25 / c.dt);
+        for (let i = 0; i <= Math.round(c.years / c.dt); i++) {
+          const wait = Q / (c.cap / 12),
+            referrals = c.invited * P * c.pos * c.adh,
+            done = Math.min(c.cap, Q / c.shortest);
+          const visible = c.cases - c.prog * L,
+            target =
+              (c.ref * (visible / c.cases)) /
+              (1 + c.loss * Math.max(0, wait - 1));
+          if (i % every === 0)
+            out.push({ t: 2025 + i * c.dt, P: P * 100, wait, L });
+          Q += c.dt * (referrals - done);
+          L += c.dt * done * c.detect;
+          P += (c.dt * (target - P)) / c.adjust;
+        }
+        return out;
+      }
+      // ---- charts ----
+      const NS = "http://www.w3.org/2000/svg";
+      function el(n, a, p, t) {
+        const e = document.createElementNS(NS, n);
+        for (const k in a) e.setAttribute(k, a[k]);
+        if (t != null) e.textContent = t;
+        p.append(e);
+        return e;
+      }
+      function chart(id, title, key, unit, series, H, minTop) {
+        const box = document.getElementById(id);
+        box.replaceChildren();
+        const h = document.createElement("h2");
+        h.textContent = title;
+        box.append(h);
+        const W = 710,
+          l = 58,
+          r = 14,
+          t = 12,
+          b = 32,
+          peak = Math.max(
+            minTop,
+            ...series.flatMap((s) => s.d.map((d) => d[key])),
+          );
+        const step =
+            [1, 2, 5, 10, 20, 50, 100].find((s) => peak / s <= 5) || 200,
+          top = Math.ceil(peak / step) * step;
+        const x = (v) => l + ((v - 2025) / 15) * (W - l - r),
+          y = (v) => t + (1 - v / top) * (H - t - b);
+        const s = document.createElementNS(NS, "svg");
+        s.setAttribute("viewBox", `0 0 ${W} ${H}`);
+        s.setAttribute("width", W);
+        s.setAttribute("height", H);
+        s.setAttribute("role", "img");
+        s.setAttribute("aria-label", title + ", 2025 to 2040");
+        box.append(s);
+        for (let v = 0; v <= top; v += step) {
+          el(
+            "line",
+            { x1: l, x2: W - r, y1: y(v), y2: y(v), stroke: "#dfe4e2" },
+            s,
+          );
+          el(
+            "text",
+            { x: l - 10, y: y(v) + 6, "text-anchor": "end", class: "ax" },
+            s,
+            v + (unit === "%" ? "%" : ""),
+          );
+        }
+        for (const v of [2025, 2030, 2035, 2040])
+          el(
+            "text",
+            {
+              x: x(v),
+              y: H - 6,
+              "text-anchor":
+                v === 2025 ? "start" : v === 2040 ? "end" : "middle",
+              class: "ax",
+            },
+            s,
+            v,
+          );
+        for (const q of series) {
+          el(
+            "path",
+            {
+              d: q.d
+                .map(
+                  (d, i) =>
+                    (i ? "L" : "M") +
+                    x(d.t).toFixed(1) +
+                    " " +
+                    y(d[key]).toFixed(1),
+                )
+                .join(""),
+              fill: "none",
+              stroke: q.c,
+              "stroke-width": 3,
+              "stroke-linejoin": "round",
+            },
+            s,
+          );
+          const e = q.d[q.d.length - 1];
+          el(
+            "circle",
+            {
+              cx: x(e.t),
+              cy: y(e[key]),
+              r: 6,
+              fill: q.c,
+              stroke: "#fff",
+              "stroke-width": 2,
+            },
+            s,
+          );
+        }
+        const hair = el(
+            "line",
+            { y1: t, y2: H - b, stroke: "#62675f", visibility: "hidden" },
+            s,
+          ),
+          tip = document.createElement("div");
+        tip.className = "tip";
+        box.append(tip);
+        s.onpointermove = (e) => {
+          const R = s.getBoundingClientRect(),
+            px = ((e.clientX - R.left) / R.width) * W,
+            n = series[0].d.length - 1,
+            i = Math.max(
+              0,
+              Math.min(n, Math.round(((px - l) / (W - l - r)) * n)),
+            ),
+            T = series[0].d[i].t;
+          hair.setAttribute("x1", x(T));
+          hair.setAttribute("x2", x(T));
+          hair.setAttribute("visibility", "visible");
+          tip.replaceChildren();
+          const hd = document.createElement("div");
+          hd.textContent = Math.floor(T) + " Q" + (Math.round((T % 1) * 4) + 1);
+          tip.append(hd);
+          for (const q of series) {
+            const d = document.createElement("div"),
+              k = document.createElement("i"),
+              v = document.createElement("b");
+            k.className = "key";
+            k.style.background = q.c;
+            v.textContent =
+              q.d[i][key].toFixed(1) + (unit === "%" ? "%" : " " + unit);
+            d.append(k, v, " " + q.n);
+            tip.append(d);
+          }
+          tip.style.display = "block";
+          tip.style.top = "60px";
+          tip.style.left =
+            (x(T) > W / 2 ? x(T) - tip.offsetWidth - 14 : x(T) + 14) + "px";
+        };
+        s.onpointerleave = () => {
+          tip.style.display = "none";
+          hair.setAttribute("visibility", "hidden");
+        };
+      }
+      const C = { base: "#7c827d", kits: "#f47230", both: "#257de0" },
+        base = run({});
+      const S = [
+        { n: "No change", c: C.base, d: base },
+        { n: "Mailed kits", c: C.kits, d: run({ ref: 0.4 }) },
+        { n: "Kits and capacity", c: C.both, d: run({ ref: 0.4, cap: 17000 }) },
+      ];
+      chart("c1", "Participation, share of invited", "P", "%", S, 340, 40);
+      chart("c2", "Wait for colonoscopy, months", "wait", "months", S, 340, 6);
+      const num = (v) => Math.round(v).toLocaleString("en-US"),
+        tb = document.getElementById("t1");
+      [
+        [
+          "",
+          "Peak participation",
+          "Participation 2040",
+          "Longest wait",
+          "Lesions removed by 2040",
+        ],
+        ...S.map((s) => [
+          s.n,
+          Math.max(...s.d.map((d) => d.P)).toFixed(0) + "%",
+          s.d[60].P.toFixed(0) + "%",
+          Math.max(...s.d.map((d) => d.wait)).toFixed(1) + " months",
+          num(s.d[60].L / 1000) + ",000",
+        ]),
+      ].forEach((r, i) => {
+        const tr = tb.insertRow();
+        r.forEach((v, j) => {
+          const c = document.createElement(i ? "td" : "th");
+          c.textContent = v;
+          c.style.paddingTop = c.style.paddingBottom = "7px";
+          if (j) ((c.className = "n"), (c.style.textAlign = "right"));
+          tr.append(c);
+        });
+      });
+      const $ = (i) => document.getElementById(i);
+      function policy() {
+        const ref = +$("s1").value,
+          cap = +$("s2").value,
+          inv = +$("s3").value;
+        $("o1").textContent = ref + "%";
+        $("o2").textContent = num(cap);
+        $("o3").textContent = num(inv);
+        const d = run({ ref: ref / 100, cap, invited: inv }),
+          s = [S[0], { n: "Your policy", c: C.both, d }],
+          e = d[60],
+          ceil = (cap / (inv * 0.06)) * 100;
+        chart("c3", "Participation, share of invited", "P", "%", s, 350, 40);
+        chart(
+          "c4",
+          "Wait for colonoscopy, months",
+          "wait",
+          "months",
+          s,
+          350,
+          6,
+        );
+        $("say").textContent =
+          (ceil >= 100
+            ? "This capacity could serve everyone invited. "
+            : `This capacity can keep up with ${ceil.toFixed(0)}% participation. `) +
+          `In 2040 participation is ${e.P.toFixed(0)}%, the wait is ${e.wait.toFixed(1)} months, and ${num(e.L / 1000)},000 people have had lesions removed (${num(base[60].L / 1000)},000 with no change).`;
+      }
+      ["s1", "s2", "s3"].forEach((i) => ($(i).oninput = policy));
+      policy();
+      // ---- slides: arrows, space, swipe, footer ----
+      const sl = [...document.querySelectorAll(".slide")];
+      let cur = 0,
+        fr = 0;
+      const max = (i) =>
+        Math.max(
+          0,
+          ...[...sl[i].querySelectorAll(".f")].map((f) => +f.dataset.f),
+        );
+      function draw() {
+        sl.forEach((s, i) => s.classList.toggle("on", i === cur));
+        sl[cur]
+          .querySelectorAll(".f")
+          .forEach((f) => f.classList.toggle("hide", +f.dataset.f > fr));
+        try {
+          history.replaceState(null, "", "#" + (cur + 1));
+        } catch (e) {}
+      }
+      function go(i, f = 0) {
+        if (i < 0 || i >= sl.length) return;
+        cur = i;
+        fr = f;
+        draw();
+      }
+      const next = () => (fr < max(cur) ? (fr++, draw()) : go(cur + 1)),
+        prev = () =>
+          fr > 0 ? (fr--, draw()) : cur && go(cur - 1, max(cur - 1));
+      sl.forEach((s, i) => {
+        const n = document.createElement("nav");
+        n.setAttribute("aria-label", "Slides");
+        const add = (t, f, on, lab) => {
+          const b = document.createElement("button");
+          b.textContent = t;
+          b.onclick = () => {
+            f();
+            b.blur();
+          };
+          if (on) b.setAttribute("aria-current", "step");
+          if (lab) b.setAttribute("aria-label", lab);
+          n.append(b);
+        };
+        let k = 0;
+        sl.forEach((q, j) => {
+          if (q.dataset.step)
+            add(++k + ". " + q.dataset.step, () => go(j), i === j);
+        });
+        const sp = document.createElement("span");
+        sp.className = "sp";
+        n.append(sp);
+        add("←", prev, 0, "Back");
+        add("→", next, 0, "Next");
+        s.append(n);
+      });
+      addEventListener("keydown", (e) => {
+        if (e.target.matches("input") || e.metaKey || e.ctrlKey || e.altKey)
+          return;
+        if (e.key === " " && e.target.matches("button")) return;
+        if (["ArrowRight", "PageDown", " "].includes(e.key)) {
+          e.preventDefault();
+          next();
+        } else if (["ArrowLeft", "PageUp"].includes(e.key)) {
+          e.preventDefault();
+          prev();
+        } else if (e.key === "Home") go(0);
+        else if (e.key === "End") go(sl.length - 1);
+        else if (e.key === "f") document.documentElement.requestFullscreen?.();
+      });
+      let x0 = null;
+      addEventListener(
+        "touchstart",
+        (e) => (x0 = e.target.matches("input") ? null : e.touches[0].clientX),
+      );
+      addEventListener("touchend", (e) => {
+        if (x0 === null) return;
+        const d = e.changedTouches[0].clientX - x0;
+        if (Math.abs(d) > 60) d < 0 ? next() : prev();
+      });
+      const fit = () =>
+        document.documentElement.style.setProperty(
+          "--s",
+          Math.min(innerWidth / 1600, innerHeight / 900),
+        );
+      addEventListener("resize", fit);
+      fit();
+      go(
+        Math.min(
+          sl.length,
+          Math.max(1, parseInt(location.hash.slice(1)) || 1),
+        ) - 1,
+      );
+    </script>
+  </body>
+</html>
