@@ -1,1347 +1,1449 @@
 <!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>How a system dynamics model is built</title>
-    <style>
-      :root {
-        --ink: #2f3437;
-        --muted: #62675f;
-        --teal: #4a9aa6;
-        --teal-dk: #235f69;
-        --tint: #e9f4f5;
-        --navy: #1d3f6e;
-        --line: #c9d6d8;
-        --base: #7c827d;
-        --kits: #f47230;
-        --both: #257de0;
-      }
-      * {
-        box-sizing: border-box;
-        margin: 0;
-        padding: 0;
-      }
-      html,
-      body {
-        height: 100%;
-        background: #1b1f22;
-      }
-      body {
-        font-family:
-          Calibri,
-          Carlito,
-          "Segoe UI",
-          system-ui,
-          -apple-system,
-          sans-serif;
-        color: var(--ink);
-        overflow: hidden;
-      }
-      .slide {
-        position: absolute;
-        left: 50%;
-        top: 50%;
-        width: 1600px;
-        height: 900px;
-        margin: -450px 0 0 -800px;
-        background: #fff;
-        display: none;
-        overflow: hidden;
-        transform: scale(var(--s, 1));
-      }
-      .slide.on {
-        display: block;
-      }
-      h1 {
-        position: absolute;
-        left: 64px;
-        right: 64px;
-        top: 48px;
-        font-size: 46px;
-        line-height: 1.12;
-        letter-spacing: -0.01em;
-        text-wrap: balance;
-      }
-      .lead {
-        position: absolute;
-        left: 64px;
-        top: 112px;
-        width: 1300px;
-        font-size: 25px;
-        line-height: 1.35;
-        color: var(--muted);
-      }
-      .body {
-        position: absolute;
-        left: 64px;
-        right: 64px;
-        top: 190px;
-        bottom: 90px;
-      }
-      .f {
-        transition: opacity 0.3s;
-      }
-      .f.hide {
-        opacity: 0;
-        visibility: hidden;
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .f {
-          transition: none;
-        }
-      }
-      nav {
-        position: absolute;
-        left: 64px;
-        right: 64px;
-        bottom: 20px;
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        border-top: 1px solid var(--line);
-        padding-top: 10px;
-      }
-      nav button {
-        font: inherit;
-        font-size: 18px;
-        color: var(--muted);
-        background: none;
-        border: 0;
-        padding: 6px 12px;
-        border-radius: 6px;
-        cursor: pointer;
-        white-space: nowrap;
-      }
-      nav button:hover {
-        background: var(--tint);
-      }
-      nav button[aria-current] {
-        color: #fff;
-        background: var(--teal-dk);
-        font-weight: 700;
-      }
-      nav .sp {
-        flex: 1;
-      }
-      button:focus-visible,
-      input:focus-visible {
-        outline: 3px solid var(--both);
-        outline-offset: 2px;
-      }
-      table {
-        border-collapse: collapse;
-        width: 100%;
-        font-size: 24px;
-        line-height: 1.3;
-      }
-      th {
-        text-align: left;
-        font-size: 20px;
-        color: var(--muted);
-        font-weight: 700;
-        padding: 0 20px 10px 0;
-        border-bottom: 2px solid var(--teal);
-      }
-      td {
-        padding: 13px 20px 13px 0;
-        border-bottom: 1px solid var(--line);
-        vertical-align: top;
-      }
-      .n {
-        text-align: right;
-        font-variant-numeric: tabular-nums;
-        white-space: nowrap;
-      }
-      code {
-        font-family: Menlo, Consolas, monospace;
-        font-size: 21px;
-        color: var(--navy);
-      }
-      svg {
-        display: block;
-        font-family: inherit;
-      }
-      svg text {
-        fill: var(--ink);
-      }
-      /* title */
-      .cover {
-        background: var(--teal-dk);
-        color: #fff;
-      }
-      .cover h1 {
-        top: 210px;
-        right: auto;
-        width: 1050px;
-        font-size: 88px;
-        line-height: 1.04;
-      }
-      .cover p {
-        position: absolute;
-        left: 64px;
-        top: 450px;
-        width: 900px;
-        font-size: 32px;
-        line-height: 1.4;
-      }
-      .cover nav {
-        border-color: #ffffff55;
-      }
-      .cover nav button {
-        color: #fff;
-      }
-      .cover nav button:hover {
-        background: #ffffff22;
-      }
-      /* question */
-      .q {
-        position: absolute;
-        left: 0;
-        top: 30px;
-        width: 660px;
-        font-size: 42px;
-        line-height: 1.25;
-        font-weight: 700;
-        color: var(--teal-dk);
-      }
-      .bd {
-        position: absolute;
-        right: 0;
-        top: 30px;
-        width: 720px;
-      }
-      .bd dt {
-        font-size: 24px;
-        font-weight: 700;
-        color: var(--teal-dk);
-      }
-      .bd dd {
-        font-size: 26px;
-        line-height: 1.4;
-        padding: 4px 0 22px;
-        margin-bottom: 22px;
-        border-bottom: 1px solid var(--line);
-      }
-      .bd dd:last-child {
-        border: 0;
-      }
-      /* diagrams */
-      .lk {
-        fill: none;
-        stroke: var(--teal);
-        stroke-width: 3;
-      }
-      .nd {
-        fill: var(--tint);
-      }
-      .st {
-        fill: #fff;
-        stroke: var(--navy);
-        stroke-width: 4;
-      }
-      .pipe {
-        stroke: var(--navy);
-        stroke-width: 8;
-        fill: none;
-      }
-      .vl {
-        fill: var(--navy);
-      }
-      .cl {
-        fill: #dde7f2;
-      }
-      .b {
-        font-weight: 700;
-      }
-      .sg {
-        font-size: 34px;
-        font-weight: 700;
-      }
-      /* charts */
-      .row {
-        display: flex;
-        gap: 52px;
-      }
-      .ch {
-        width: 710px;
-        position: relative;
-      }
-      .ch h2 {
-        font-size: 24px;
-        margin-bottom: 6px;
-      }
-      .ch .ax {
-        font-size: 18px;
-        fill: var(--muted);
-        font-variant-numeric: tabular-nums;
-      }
-      .tip {
-        position: absolute;
-        pointer-events: none;
-        background: #fff;
-        border: 1px solid var(--line);
-        border-radius: 6px;
-        padding: 8px 12px;
-        font-size: 19px;
-        line-height: 1.4;
-        box-shadow: 0 4px 14px #0002;
-        white-space: nowrap;
-        display: none;
-      }
-      .key {
-        display: inline-block;
-        width: 24px;
-        height: 4px;
-        border-radius: 2px;
-        vertical-align: middle;
-        margin-right: 10px;
-      }
-      .leg {
-        display: flex;
-        gap: 38px;
-        font-size: 22px;
-        margin-bottom: 16px;
-      }
-      .ctl {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 44px;
-        margin-bottom: 24px;
-      }
-      .ctl label {
-        font-size: 22px;
-        display: block;
-      }
-      .ctl b {
-        float: right;
-        font-variant-numeric: tabular-nums;
-      }
-      .ctl input {
-        width: 100%;
-        height: 28px;
-        margin-top: 6px;
-        accent-color: var(--both);
-      }
-      #say {
-        font-size: 26px;
-        line-height: 1.35;
-        margin-top: 14px;
-      }
-      .two {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 80px;
-        font-size: 27px;
-        line-height: 1.4;
-      }
-      .two h2 {
-        font-size: 28px;
-        color: var(--teal-dk);
-        border-bottom: 2px solid var(--teal);
-        padding-bottom: 10px;
-      }
-      .two li {
-        list-style: none;
-        padding: 17px 0;
-        border-bottom: 1px solid var(--line);
-      }
-      @media print {
-        @page {
-          size: 1600px 900px;
-          margin: 0;
-        }
-        html,
-        body {
-          height: auto;
-          background: #fff;
-          overflow: visible;
-        }
-        .slide {
-          display: block;
-          position: relative;
-          left: 0;
-          top: 0;
-          margin: 0;
-          transform: none;
-          break-after: page;
-        }
-        .f.hide {
-          opacity: 1;
-          visibility: visible;
-        }
-        * {
-          print-color-adjust: exact;
-          -webkit-print-color-adjust: exact;
-        }
-      }
-    </style>
-  </head>
-  <body>
-    <section class="slide cover">
-      <h1>How a system dynamics model is built</h1>
-      <p>
-        Eight steps, from a question to a policy experiment. The worked example
-        is colorectal cancer screening in Hungary.
-      </p>
-    </section>
+<html lang="hu">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Alacsony vastagbélszűrési részvétel – egyéni feladat (AVEI)</title>
+        <style>
+            :root {
+                --ink: #2f3437;
+                --muted: #6b6f68;
+                --teal: #4a9aa6;
+                --teal-dk: #235f69;
+                --tint: #e9f4f5;
+                --navy: #1d3f6e;
+                --navy-dk: #0f2747;
+                --node: #dde7f2;
+                --line: #c9d6d8;
+                --bg: #f3f5f4;
+            }
+            * {
+                box-sizing: border-box;
+                margin: 0;
+                padding: 0;
+            }
+            html,
+            body {
+                height: 100%;
+                background: #1b1f22;
+            }
+            body {
+                font-family:
+                    "Calibri",
+                    "Carlito",
+                    "Segoe UI",
+                    system-ui,
+                    -apple-system,
+                    sans-serif;
+                color: var(--ink);
+                overflow: hidden;
+            }
+            .stage {
+                position: fixed;
+                inset: 0;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+            .slide {
+                position: absolute;
+                width: 1600px;
+                height: 900px;
+                background: #fff;
+                transform-origin: center center;
+                display: none;
+                overflow: hidden;
+                box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+            }
+            .slide.active {
+                display: block;
+            }
+            .slide::before {
+                content: "";
+                position: absolute;
+                left: 0;
+                right: 0;
+                top: 0;
+                height: 10px;
+                background: var(--teal);
+            }
+            .foot {
+                position: absolute;
+                left: 64px;
+                right: 64px;
+                bottom: 22px;
+                display: flex;
+                justify-content: space-between;
+                font-size: 15px;
+                color: #9a9d96;
+                letter-spacing: 0.02em;
+            }
+            .kicker {
+                position: absolute;
+                left: 64px;
+                top: 44px;
+                font-size: 17px;
+                font-weight: 700;
+                letter-spacing: 0.14em;
+                text-transform: uppercase;
+                color: var(--teal);
+            }
+            h1 {
+                position: absolute;
+                left: 64px;
+                right: 64px;
+                top: 70px;
+                font-size: 50px;
+                line-height: 1.08;
+                font-weight: 700;
+                color: var(--ink);
+                letter-spacing: -0.01em;
+            }
+            .body {
+                position: absolute;
+                left: 64px;
+                right: 64px;
+                top: 160px;
+                bottom: 90px;
+                display: flex;
+                flex-direction: column;
+                justify-content: center;
+            }
+            .src {
+                position: absolute;
+                left: 64px;
+                right: 64px;
+                bottom: 52px;
+                font-size: 14px;
+                font-style: italic;
+                color: #8d908a;
+            }
+            b {
+                font-weight: 700;
+            }
+            /* slide 1 */
+            .lead {
+                font-size: 25px;
+                line-height: 1.38;
+                max-width: 1400px;
+            }
+            .facts {
+                display: grid;
+                grid-template-columns: repeat(4, 1fr);
+                gap: 24px;
+                margin-top: 10px;
+            }
+            .fact {
+                background: var(--tint);
+                border-radius: 14px;
+                padding: 28px 28px;
+                min-height: 250px;
+            }
+            .fact .k {
+                font-size: 15px;
+                font-weight: 700;
+                letter-spacing: 0.1em;
+                text-transform: uppercase;
+                color: var(--teal-dk);
+                margin-bottom: 8px;
+            }
+            .fact .v {
+                font-size: 24px;
+                line-height: 1.4;
+            }
+            .flow-h {
+                margin: 64px 0 20px;
+                font-size: 24px;
+                font-weight: 700;
+                color: var(--teal-dk);
+            }
+            .flow {
+                display: flex;
+                gap: 0;
+            }
+            .step {
+                flex: 1;
+                position: relative;
+                height: 140px;
+                color: #fff;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                text-align: center;
+                font-weight: 700;
+                font-size: 23px;
+                line-height: 1.2;
+                padding: 0 44px 0 58px;
+                clip-path: polygon(0 0, calc(100% - 34px) 0, 100% 50%, calc(100% - 34px) 100%, 0 100%, 34px 50%);
+                margin-right: -26px;
+            }
+            .step:first-child {
+                clip-path: polygon(0 0, calc(100% - 34px) 0, 100% 50%, calc(100% - 34px) 100%, 0 100%);
+                padding-left: 28px;
+            }
+            .step small {
+                display: block;
+                font-weight: 400;
+                font-size: 17px;
+                opacity: 0.92;
+                margin-top: 6px;
+            }
+            .drop {
+                display: flex;
+                margin-top: 10px;
+            }
+            .drop span {
+                flex: 1;
+                text-align: center;
+                font-size: 15px;
+                color: var(--muted);
+                padding-right: 10px;
+            }
+            /* slide 2 */
+            .problem {
+                background: var(--navy);
+                color: #fff;
+                border-radius: 18px;
+                padding: 40px 52px;
+            }
+            .problem .k {
+                font-size: 16px;
+                letter-spacing: 0.16em;
+                font-weight: 700;
+                color: #9fd3da;
+                margin-bottom: 14px;
+            }
+            .problem p {
+                font-size: 36px;
+                line-height: 1.28;
+                font-weight: 700;
+            }
+            .three {
+                display: grid;
+                grid-template-columns: repeat(3, 1fr);
+                gap: 40px;
+                margin-top: 52px;
+            }
+            .three .n {
+                width: 52px;
+                height: 52px;
+                border-radius: 50%;
+                background: var(--teal);
+                color: #fff;
+                font-weight: 700;
+                font-size: 24px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                margin-bottom: 16px;
+            }
+            .three h3 {
+                font-size: 28px;
+                color: var(--teal-dk);
+                margin-bottom: 10px;
+            }
+            .three p {
+                font-size: 24px;
+                line-height: 1.42;
+            }
+            /* slide 3 */
+            .stats {
+                display: grid;
+                grid-template-columns: repeat(4, 1fr);
+                gap: 22px;
+            }
+            .stat {
+                background: var(--tint);
+                border-radius: 16px;
+                padding: 28px 28px 26px;
+                height: 240px;
+                display: flex;
+                flex-direction: column;
+                justify-content: flex-end;
+            }
+            .stat .num {
+                font-size: 70px;
+                font-weight: 700;
+                line-height: 1;
+                color: var(--teal-dk);
+                letter-spacing: -0.02em;
+            }
+            .stat .lab {
+                font-size: 25px;
+                font-weight: 700;
+                margin-top: 12px;
+            }
+            .stat .sub {
+                font-size: 18px;
+                color: var(--muted);
+                margin-top: 2px;
+            }
+            .stat.goal {
+                background: var(--navy);
+            }
+            .stat.goal .num,
+            .stat.goal .lab {
+                color: #fff;
+            }
+            .stat.goal .sub {
+                color: #b9c9de;
+            }
+            .gap {
+                position: relative;
+                margin: 44px 0 36px;
+                height: 46px;
+            }
+            .gap .track {
+                position: absolute;
+                left: 0;
+                right: 0;
+                top: 18px;
+                height: 10px;
+                border-radius: 5px;
+                background: #e4e8e6;
+            }
+            .gap .fill {
+                position: absolute;
+                left: 0;
+                top: 18px;
+                height: 10px;
+                border-radius: 5px;
+                background: var(--teal);
+            }
+            .gap .mark {
+                position: absolute;
+                top: 0;
+                font-size: 17px;
+                color: var(--muted);
+                transform: translateX(-50%);
+                white-space: nowrap;
+            }
+            .gap .tick {
+                position: absolute;
+                top: 12px;
+                width: 3px;
+                height: 22px;
+                background: var(--navy);
+                transform: translateX(-50%);
+            }
+            .bul {
+                list-style: none;
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 16px 44px;
+            }
+            .bul li {
+                font-size: 23px;
+                line-height: 1.4;
+                padding-left: 24px;
+                position: relative;
+            }
+            .bul li::before {
+                content: "";
+                position: absolute;
+                left: 0;
+                top: 12px;
+                width: 10px;
+                height: 10px;
+                border-radius: 50%;
+                background: var(--teal);
+            }
+            /* slide 4 */
+            .whys {
+                display: flex;
+                flex-direction: column;
+                gap: 20px;
+            }
+            .why {
+                display: grid;
+                grid-template-columns: 56px 1fr;
+                gap: 22px;
+                align-items: center;
+                padding-left: calc(var(--i) * 34px);
+            }
+            .why .n {
+                width: 56px;
+                height: 56px;
+                border-radius: 50%;
+                background: var(--teal);
+                color: #fff;
+                font-weight: 700;
+                font-size: 25px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+            .why.last .n {
+                background: var(--navy);
+            }
+            .why .q {
+                font-size: 26px;
+                font-weight: 700;
+                color: var(--teal-dk);
+            }
+            .why.last .q {
+                color: var(--navy);
+            }
+            .why .a {
+                font-size: 23px;
+                line-height: 1.35;
+            }
+            .closure {
+                margin-top: 36px;
+                background: var(--navy);
+                color: #fff;
+                border-radius: 14px;
+                padding: 22px 30px;
+                font-size: 23px;
+                line-height: 1.35;
+                display: flex;
+                gap: 20px;
+                align-items: center;
+            }
+            .closure .loop {
+                font-size: 44px;
+                line-height: 1;
+            }
+            /* slide 5 tree */
+            #tree {
+                position: absolute;
+                left: 40px;
+                top: 150px;
+                width: 1520px;
+                height: 690px;
+            }
+            #tree .hdr {
+                position: absolute;
+                top: 0;
+                height: 62px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-weight: 700;
+                font-size: 17px;
+                letter-spacing: 0.08em;
+                color: #fff;
+                background: var(--teal);
+                border-radius: 8px;
+                text-align: center;
+                line-height: 1.1;
+            }
+            #tree .hdr.p {
+                background: #4d5a61;
+            }
+            #tree .nd {
+                position: absolute;
+                border-radius: 10px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                text-align: center;
+                font-size: 16.5px;
+                line-height: 1.2;
+                padding: 8px 10px;
+                background: var(--node);
+                color: var(--navy-dk);
+            }
+            #tree .nd.root {
+                background: var(--navy);
+                color: #fff;
+                font-weight: 700;
+            }
+            #tree .nd.prob {
+                background: var(--navy-dk);
+                color: #fff;
+                font-weight: 700;
+                font-size: 21px;
+                padding: 16px;
+            }
+            #tree .nd.hyp {
+                background: #fff;
+                border: 2px dashed var(--navy);
+            }
+            #tree svg {
+                position: absolute;
+                inset: 0;
+                overflow: visible;
+            }
+            #tree .note {
+                position: absolute;
+                border: 2px solid var(--navy);
+                border-radius: 12px;
+                padding: 16px 18px;
+                background: #fff;
+                font-size: 16px;
+                line-height: 1.35;
+                color: var(--navy-dk);
+            }
+            #tree .note b {
+                display: block;
+                font-size: 19px;
+                color: var(--navy);
+                margin-bottom: 6px;
+            }
+            #tree .legend {
+                position: absolute;
+                font-size: 14px;
+                color: var(--muted);
+                font-style: italic;
+            }
+            /* slide 6 */
+            .sol {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 48px;
+                align-items: center;
+            }
+            .sol h3 {
+                font-size: 26px;
+                color: var(--teal-dk);
+                margin-bottom: 26px;
+            }
+            .lever {
+                display: grid;
+                grid-template-columns: 52px 1fr;
+                gap: 20px;
+                margin-bottom: 30px;
+            }
+            .lever .n {
+                width: 48px;
+                height: 48px;
+                border-radius: 50%;
+                background: var(--teal);
+                color: #fff;
+                font-weight: 700;
+                font-size: 21px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+            .lever h4 {
+                font-size: 25px;
+                color: var(--ink);
+                margin-bottom: 4px;
+            }
+            .lever p {
+                font-size: 21px;
+                line-height: 1.38;
+                color: #454944;
+            }
+            .lever .loop {
+                display: inline-block;
+                font-size: 13px;
+                font-weight: 700;
+                letter-spacing: 0.06em;
+                color: var(--teal-dk);
+                background: var(--tint);
+                border-radius: 20px;
+                padding: 2px 10px;
+                margin-left: 6px;
+                vertical-align: 2px;
+            }
+            .model {
+                background: var(--navy);
+                color: #fff;
+                border-radius: 18px;
+                padding: 36px 38px;
+                align-self: center;
+            }
+            .model .k {
+                font-size: 15px;
+                letter-spacing: 0.16em;
+                font-weight: 700;
+                color: #9fd3da;
+            }
+            .model h3 {
+                color: #fff;
+                font-size: 32px;
+                margin: 6px 0 24px;
+            }
+            .sf {
+                display: flex;
+                align-items: center;
+                gap: 0;
+                margin-bottom: 28px;
+            }
+            .sf .stock {
+                border: 2px solid #9fd3da;
+                border-radius: 6px;
+                padding: 10px 6px;
+                font-size: 16px;
+                text-align: center;
+                line-height: 1.15;
+                flex: 1;
+            }
+            .sf .fl {
+                width: 30px;
+                text-align: center;
+                color: #9fd3da;
+                font-size: 20px;
+            }
+            .model dl {
+                display: grid;
+                grid-template-columns: 120px 1fr;
+                gap: 12px 14px;
+            }
+            .model dt {
+                font-weight: 700;
+                font-size: 21px;
+                color: #9fd3da;
+            }
+            .model dd {
+                font-size: 21px;
+                line-height: 1.38;
+            }
+            /* nav */
+            .nav {
+                position: fixed;
+                bottom: 14px;
+                right: 18px;
+                display: flex;
+                gap: 8px;
+                align-items: center;
+                z-index: 5;
+                font-family: inherit;
+            }
+            .nav button {
+                background: rgba(255, 255, 255, 0.12);
+                color: #fff;
+                border: 0;
+                border-radius: 6px;
+                padding: 8px 14px;
+                font-size: 16px;
+                cursor: pointer;
+            }
+            .nav button:hover {
+                background: rgba(255, 255, 255, 0.25);
+            }
+            .nav span {
+                color: #cfd3d1;
+                font-size: 15px;
+                min-width: 50px;
+                text-align: center;
+            }
+            @media print {
+                @page {
+                    size: 1600px 900px;
+                    margin: 0;
+                }
+                html,
+                body {
+                    background: #fff;
+                    overflow: visible;
+                    height: auto;
+                }
+                .stage {
+                    position: static;
+                    display: block;
+                }
+                .slide {
+                    display: block !important;
+                    position: relative;
+                    transform: none !important;
+                    box-shadow: none;
+                    page-break-after: always;
+                    break-after: page;
+                }
+                .nav {
+                    display: none;
+                }
+                * {
+                    -webkit-print-color-adjust: exact;
+                    print-color-adjust: exact;
+                }
+            }
+            /* ---- rendszerdinamikai diák (7–16) ---- */
+            .sd .lead { position: absolute; left: 64px; top: 132px; max-width: 1470px; color: var(--muted); }
+            .sd .body { top: 200px; justify-content: flex-start; }
+            .sd .body.hi { top: 148px; }
+            .sd .f { transition: opacity 0.3s; }
+            .sd .f.hide { opacity: 0; visibility: hidden; }
+            .sd table { border-collapse: collapse; width: 100%; font-size: 24px; line-height: 1.28; }
+            .sd th { text-align: left; font-size: 20px; color: var(--muted); padding: 0 20px 9px 0; border-bottom: 2px solid var(--teal); }
+            .sd td { padding: 12px 20px 12px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+            .sd .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+            .sd .num + td, .sd .num + th:not(.num) { padding-left: 50px; }
+            .sd code { font-family: Menlo, Consolas, monospace; font-size: 20px; color: var(--navy); }
+            .sd svg { display: block; font-family: inherit; }
+            .sd svg text { fill: var(--ink); }
+            .sd .ask { display: grid; grid-template-columns: 640px 1fr; gap: 90px; padding-top: 20px; }
+            .sd .ask > p { font-size: 40px; line-height: 1.25; font-weight: 700; color: var(--teal-dk); }
+            .sd .ask dt { font-size: 24px; font-weight: 700; color: var(--teal-dk); }
+            .sd .ask dd { font-size: 25px; line-height: 1.38; padding: 4px 0 20px; margin-bottom: 20px; border-bottom: 1px solid var(--line); }
+            .sd .ask dd:last-child { border: 0; }
+            .sd .lk { fill: none; stroke: var(--teal); stroke-width: 3; }
+            .sd .var { fill: var(--tint); }
+            .sd .ext { fill: #fff; stroke: var(--teal-dk); stroke-width: 2; }
+            .sd .st { fill: #fff; stroke: var(--navy); stroke-width: 4; }
+            .sd .pipe { stroke: var(--navy); stroke-width: 8; fill: none; }
+            .sd .valve { fill: var(--navy); }
+            .sd .cloud { fill: #dde7f2; stroke: var(--navy); stroke-width: 2; }
+            .sd .b { font-weight: 700; }
+            .sd .sg { font-size: 34px; font-weight: 700; }
+            .sd .row { display: flex; gap: 52px; }
+            .sd .ch { width: 710px; position: relative; }
+            .sd .ch h2 { font-size: 24px; margin-bottom: 6px; }
+            .sd .ax { font-size: 18px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+            .sd .tip { position: absolute; display: none; pointer-events: none; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; font-size: 19px; line-height: 1.4; white-space: nowrap; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.13); }
+            .sd .key { display: inline-block; width: 24px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 10px; }
+            .sd .leg { display: flex; gap: 38px; font-size: 22px; margin-bottom: 12px; }
+            .sd .ctl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 44px; margin-bottom: 18px; }
+            .sd .ctl label { font-size: 22px; }
+            .sd .ctl b { float: right; font-variant-numeric: tabular-nums; }
+            .sd .ctl input { width: 100%; height: 28px; margin-top: 4px; accent-color: #257de0; }
+            .sd .small { font-size: 20px; line-height: 1.4; color: var(--muted); margin-top: 12px; }
+            .sd .say { font-size: 25px; line-height: 1.35; margin-top: 10px; }
+            .sd .two { display: grid; grid-template-columns: 1fr 1fr; gap: 80px; padding-top: 20px; font-size: 26px; line-height: 1.4; }
+            .sd .two h2 { font-size: 28px; color: var(--teal-dk); border-bottom: 2px solid var(--teal); padding-bottom: 10px; }
+            .sd .two li { list-style: none; padding: 16px 0; border-bottom: 1px solid var(--line); }
+            .sd.cover { background: var(--teal-dk); color: #fff; }
+            .sd.cover h1 { top: 250px; width: 1200px; font-size: 80px; color: #fff; }
+            .sd.cover .lead { top: 460px; width: 1000px; font-size: 32px; color: #fff; }
+            .sd.cover .foot { color: #d5e6e8; }
+            @media print { .sd .f.hide { opacity: 1; visibility: visible; } }
+            @media (prefers-reduced-motion: reduce) { .sd .f { transition: none; } }
+        </style>
+    </head>
+    <body>
+        <div class="stage" id="stage">
+            <!-- 1 Kontextus -->
+            <section class="slide">
+                <div class="kicker">Kontextus</div>
+                <h1>Daganatszűrés Magyarországon</h1>
+                <div class="body">
+                    <div class="facts">
+                        <div class="fact">
+                            <div class="k">Teher</div>
+                            <div class="v">
+                                Daganatos incidencia és halálozás az <b>EU-átlag felett</b>; évente <b>32–33 ezer</b> daganatos haláleset.
+                            </div>
+                        </div>
+                        <div class="fact">
+                            <div class="k">Vastagbélrák</div>
+                            <div class="v">A 2. leggyakoribb daganat: <b>&gt;10 000</b> új eset/év, közel <b>fele halálos</b></div>
+                        </div>
+                        <div class="fact">
+                            <div class="k">Programok</div>
+                            <div class="v">
+                                Emlő (45–65 év, 2 évente), méhnyak (25–65, 3 évente), vastagbél (<b>50–70, 2 évente</b>, 2024-től országos,
+                                székletvér-teszt).
+                            </div>
+                        </div>
+                        <div class="fact">
+                            <div class="k">Keret</div>
+                            <div class="v">
+                                EU Rákellenes Terv: <b>90%</b> részvétel a cél. Szűkös forrás → az
+                                <b>olcsó beavatkozási pontok</b> értékesek.
+                            </div>
+                        </div>
+                    </div>
+                    <div class="flow-h">A vastagbélszűrés útja – minden lépésnél lemorzsolódhat a résztvevő</div>
+                    <div class="flow">
+                        <div class="step" style="background: #235f69">NNGYK meghívó<small>levél + Egészségablak</small></div>
+                        <div class="step" style="background: #2f7b86">Teszt átvétele<small>a háziorvosnál</small></div>
+                        <div class="step" style="background: #4a9aa6">Otthoni mintavétel<small>2 egymást követő nap</small></div>
+                        <div class="step" style="background: #6db3bd">Minta beküldése<small>postán</small></div>
+                        <div class="step" style="background: #1d3f6e">Pozitív eredmény<small>kolonoszkópia</small></div>
+                    </div>
+                </div>
+                <div class="src">
+                    Források: OECD/EC Rákügyi országprofil – Magyarország 2025; Kormányhivatalok/NNGYK tájékoztató (2026-03-24); 444.hu
+                    (2024-12-03)
+                </div>
+                <div class="foot"><span>Adatvezérelt egészségügyi ismeretek I. · Egyéni feladat</span><span>1 / 16</span></div>
+            </section>
 
-    <section class="slide" data-step="Question">
-      <h1>Start with a question about change over time</h1>
-      <p class="lead">
-        The question decides what belongs in the model. Everything else stays
-        out.
-      </p>
-      <div class="body">
-        <p class="q">
-          If test kits were mailed to everyone invited, would participation rise
-          and stay high, or would colonoscopy capacity get in the way?
-        </p>
-        <dl class="bd">
-          <dt>What should change</dt>
-          <dd>
-            Participation: today about 26% of invited people return a test
-          </dd>
-          <dt>Time horizon</dt>
-          <dd>2025 to 2040, because prevention takes years to show</dd>
-          <dt>Inside the model</dt>
-          <dd>
-            Participation, the colonoscopy queue, lesions removed, visible
-            cancer cases
-          </dd>
-          <dt>Left out for now</dt>
-          <dd>
-            Age, sex and county differences, costs, staffing, repeat screening
-            history
-          </dd>
-        </dl>
-      </div>
-    </section>
+            <!-- 2 Probléma -->
+            <section class="slide">
+                <div class="kicker">Teljesítményprobléma</div>
+                <h1>Alacsony részvétel a vastagbélszűrésben</h1>
+                <div class="body">
+                    <div class="problem">
+                        <div class="k">A PROBLÉMA</div>
+                        <p>
+                            A meghívottaknak csak kb. negyede vesz részt a népegészségügyi vastagbélszűrésben, ezért a megelőzhető esetek
+                            nagy része csak tünetes, előrehaladott stádiumban derül ki.
+                        </p>
+                    </div>
+                    <div class="three">
+                        <div>
+                            <div class="n">1</div>
+                            <h3>Miért ez?</h3>
+                            <p>
+                                Nagy betegségteher, bizonyítottan hatékony és olcsó teszt – mégis alacsony kihasználtság. A rendszer nem
+                                használja ki a meglévő eszközét.
+                            </p>
+                        </div>
+                        <div>
+                            <div class="n">2</div>
+                            <h3>Mit vizsgálnék?</h3>
+                            <p>
+                                Mely visszacsatolási hurkok és beavatkozási pontok növelik a részvételt
+                                <b>nagy többletfinanszírozás nélkül</b>?
+                            </p>
+                        </div>
+                        <div>
+                            <div class="n">3</div>
+                            <h3>Hogyan?</h3>
+                            <p>
+                                Oksági hurokdiagram → rendszerdinamikai (stock-flow) modell, amely a beavatkozásokat szimulációban
+                                hasonlítja össze.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                <div class="foot"><span>Adatvezérelt egészségügyi ismeretek I. · Egyéni feladat</span><span>2 / 16</span></div>
+            </section>
 
-    <section class="slide" data-step="Loops">
-      <h1>Map what drives what, and look for closed loops</h1>
-      <p class="lead">
-        A plus means both move in the same direction. A minus means they move in
-        opposite directions.
-      </p>
-      <div class="body">
-        <svg
-          viewBox="0 0 1472 610"
-          width="1472"
-          height="610"
-          role="img"
-          aria-label="Causal loop diagram with two balancing loops around participation: one through the colonoscopy queue, one through visible cancer cases"
-        >
-          <defs>
-            <marker
-              id="a"
-              viewBox="0 0 10 10"
-              refX="9"
-              refY="5"
-              markerWidth="5"
-              markerHeight="5"
-              orient="auto-start-reverse"
-            >
-              <path d="M0 0L10 5L0 10z" fill="#4a9aa6" />
-            </marker>
-          </defs>
-          <g font-size="25" text-anchor="middle">
+            <!-- 3 Bizonyítékok -->
+            <section class="slide">
+                <div class="kicker">Teljesítményprobléma – bizonyítékok</div>
+                <h1>Messze a céltól, csökkenő trenddel</h1>
+                <div class="body">
+                    <div class="stats">
+                        <div class="stat">
+                            <div class="num">~26%</div>
+                            <div class="lab">vastagbélszűrés</div>
+                            <div class="sub">a meghívottak részvétele</div>
+                        </div>
+                        <div class="stat">
+                            <div class="num">30–35%</div>
+                            <div class="lab">emlőszűrés</div>
+                            <div class="sub">a meghívottak részvétele</div>
+                        </div>
+                        <div class="stat">
+                            <div class="num">26%</div>
+                            <div class="lab">méhnyakszűrés</div>
+                            <div class="sub">szervezett program, 2022</div>
+                        </div>
+                        <div class="stat goal">
+                            <div class="num">90%</div>
+                            <div class="lab">EU-ajánlás</div>
+                            <div class="sub">célzott részvételi arány</div>
+                        </div>
+                    </div>
+                    <div class="gap">
+                        <div class="track"></div>
+                        <div class="fill" style="width: 26%"></div>
+                        <div class="tick" style="left: 26%"></div>
+                        <div class="tick" style="left: 90%"></div>
+                        <div class="mark" style="left: 26%; top: -6px">vastagbél ~26%</div>
+                        <div class="mark" style="left: 58%; top: -6px">≈ 64 százalékpontos rés</div>
+                        <div class="mark" style="left: 90%; top: -6px">cél 90%</div>
+                    </div>
+                    <ul class="bul">
+                        <li>
+                            <b>Csökkenő trend:</b> az emlő- és méhnyakrákszűrési részvétel csökkent (2022: 30% ill. 26%); a méhnyakrákszűrés
+                            egy része a magánellátásba vándorol.
+                        </li>
+                        <li>
+                            <b>Nagy elkerülhető teher:</b> évente 32–33 ezer daganatos haláleset; vastagbélrák: &gt;10 000 új eset/év, közel
+                            fele halálos.
+                        </li>
+                        <li>
+                            <b>A kötelezővé tétel elakadt:</b> a 2024-es javaslat helyett önkéntes marad a szűrés – az ösztönzés a rendszer
+                            szerkezetén múlik.
+                        </li>
+                        <li>
+                            <b>Ellentétes jelzés:</b> a 65 év felettiek szűrése kikerül a háziorvosi teljesítményértékelésből (2025-ös
+                            tervezet), pedig a célcsoport 50–70 év.
+                        </li>
+                    </ul>
+                </div>
+                <div class="src">
+                    Források: OECD/EC Rákügyi országprofil 2025 (Vitrai 2025, MEJ); 444.hu 2024-12-03; Kormányhivatalok 2026-03-24;
+                    economx.hu 2025-10-25
+                </div>
+                <div class="foot"><span>Adatvezérelt egészségügyi ismeretek I. · Egyéni feladat</span><span>3 / 16</span></div>
+            </section>
+
+            <!-- 4 5 miért -->
+            <section class="slide">
+                <div class="kicker">Diagnosztika</div>
+                <h1>5 miért</h1>
+                <div class="body">
+                    <div class="whys">
+                        <div class="why" style="--i: 0">
+                            <div class="n">1</div>
+                            <div>
+                                <div class="q">Miért alacsony a részvétel?</div>
+                                <div class="a">
+                                    Mert a meghívottak többsége nem érzi szükségesnek a szűrést, ezért el sem megy a tesztcsomagért.
+                                </div>
+                            </div>
+                        </div>
+                        <div class="why" style="--i: 1">
+                            <div class="n">2</div>
+                            <div>
+                                <div class="q">Miért nem érzik szükségesnek?</div>
+                                <div class="a">
+                                    Mert tünetmentesek, és a vastagbélrák kockázatát nem érzik a saját életükre vonatkozónak.
+                                </div>
+                            </div>
+                        </div>
+                        <div class="why" style="--i: 2">
+                            <div class="n">3</div>
+                            <div>
+                                <div class="q">Miért nem érzik a saját kockázatuknak?</div>
+                                <div class="a">
+                                    Mert a környezetükben szinte sosem látnak olyan esetet, amelyet a szűrés fogott meg időben.
+                                </div>
+                            </div>
+                        </div>
+                        <div class="why" style="--i: 3">
+                            <div class="n">4</div>
+                            <div>
+                                <div class="q">Miért nem látnak ilyen esetet?</div>
+                                <div class="a">
+                                    Mert a megelőzött eset láthatatlan: az eltávolított polipból nem lesz betegség, így történet sem.
+                                </div>
+                            </div>
+                        </div>
+                        <div class="why last" style="--i: 4">
+                            <div class="n">5</div>
+                            <div>
+                                <div class="q">Miért láthatatlan a szűrés haszna?</div>
+                                <div class="a">
+                                    Mert évekkel később, meg nem történt rákos esetként jelentkezik – minél sikeresebb a szűrés, annál
+                                    kevesebb a látható eset.
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="closure">
+                        <span class="loop">↺</span
+                        ><span
+                            ><b>A lánc visszazárul a problémához:</b> a gyökérok egy késleltetett, kiegyenlítő visszacsatolási hurok – a
+                            szűrés sikere csökkenti a szűrésre ösztönző jelzéseket. A további ágak (hozzáférés, kapacitás, ösztönzők) az
+                            oksági fán.</span
+                        >
+                    </div>
+                </div>
+                <div class="foot"><span>Adatvezérelt egészségügyi ismeretek I. · Egyéni feladat</span><span>4 / 16</span></div>
+            </section>
+
+            <!-- 5 Oksági elemzés -->
+            <section class="slide">
+                <div class="kicker">Oksági elemzés</div>
+                <h1 style="font-size: 42px">Öt ág, négy gyökérok</h1>
+                <div id="tree"></div>
+                <div class="foot"><span>Adatvezérelt egészségügyi ismeretek I. · Egyéni feladat</span><span>5 / 16</span></div>
+            </section>
+
+            <!-- 6 Megoldás -->
+            <section class="slide">
+                <div class="kicker">Megoldási javaslat</div>
+                <h1>Olcsó beavatkozások, modellel rangsorolva</h1>
+                <div class="body">
+                    <div class="sol">
+                        <div>
+                            <h3>Beavatkozási pontok a hurkokon</h3>
+                            <div class="lever">
+                                <div class="n">1</div>
+                                <div>
+                                    <h4>Súrlódás csökkentése <span class="loop">HOZZÁFÉRÉS</span></h4>
+                                    <p>A teszt postai kiküldése a meghívóval – a háziorvosi átvételi lépés kiváltása.</p>
+                                </div>
+                            </div>
+                            <div class="lever">
+                                <div class="n">2</div>
+                                <div>
+                                    <h4>Digitális emlékeztetők <span class="loop">TÁJÉKOZOTTSÁG</span></h4>
+                                    <p>Egészségablak/EESZT értesítés, SMS; célzott második meghívó a nem válaszolóknak.</p>
+                                </div>
+                            </div>
+                            <div class="lever">
+                                <div class="n">3</div>
+                                <div>
+                                    <h4>A megelőzés láthatóvá tétele <span class="loop">HUROK</span></h4>
+                                    <p>
+                                        Praxisszintű visszajelzés a háziorvosoknak (részvétel, kiszűrt elváltozások); anonim
+                                        sikertörténetek.
+                                    </p>
+                                </div>
+                            </div>
+                            <div class="lever">
+                                <div class="n">4</div>
+                                <div>
+                                    <h4>Célzott elérés <span class="loop">TÁVOLSÁG</span></h4>
+                                    <p>Alacsony részvételű járások és praxisok azonosítása adatból; oda mobil szűrés és kampány.</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="model">
+                            <div class="k">ADATVEZÉRELT ELEM</div>
+                            <h3>Rendszerdinamikai modell (PySD)</h3>
+                            <div class="sf">
+                                <div class="stock">Meghívott</div>
+                                <div class="fl">→</div>
+                                <div class="stock">Résztvevő</div>
+                                <div class="fl">→</div>
+                                <div class="stock">Pozitív</div>
+                                <div class="fl">→</div>
+                                <div class="stock">Kolonoszkópiára vár</div>
+                                <div class="fl">→</div>
+                                <div class="stock">Megelőzött eset</div>
+                            </div>
+                            <dl>
+                                <dt>Kalibráció</dt>
+                                <dd>NNGYK meghívási és részvételi adatok; NRR/KSH incidencia és halálozás; Eurostat/OECD összevetés.</dd>
+                                <dt>Kérdés</dt>
+                                <dd>
+                                    Melyik olcsó beavatkozás hozza a legtöbb részvételt, és hol éri el a kolonoszkópia-kapacitás korlátját?
+                                </dd>
+                                <dt>Kimenet</dt>
+                                <dd>
+                                    A beavatkozások rangsora és a <b>kapacitásküszöb</b>: eddig olcsó a javulás, utána már finanszírozás
+                                    kell.
+                                </dd>
+                            </dl>
+                        </div>
+                    </div>
+                </div>
+                <div class="foot"><span>Adatvezérelt egészségügyi ismeretek I. · Egyéni feladat</span><span>6 / 16</span></div>
+            </section>
+
+            <!-- 7 Hogyan készül a rendszerdinamikai modell? -->
+            <section class="slide sd cover">
+            <h1>Hogyan készül a rendszerdinamikai modell?</h1>
+            <p class="lead">Nyolc lépés a kérdéstől a beavatkozások összehasonlításáig, a vastagbélszűrés példáján.</p>
+            <div class="foot"><span>Adatvezérelt egészségügyi ismeretek I. · Egyéni feladat</span><span>7 / 16</span></div>
+            </section>
+
+            <!-- 8 Kiindulópont: egy kérdés az időbeli változásról -->
+            <section class="slide sd ">
+            <div class="kicker">Modellépítés · 1. lépés: kérdés</div>
+            <h1 style="font-size: 46px">Kiindulópont: egy kérdés az időbeli változásról</h1>
+            <p class="lead">A kérdés dönti el, mi kerül a modellbe. Minden más kimarad.</p>
+            <div class="body"><div class="ask">
+            <p>Ha minden meghívott postán kapná meg a tesztet, tartósan nőne a részvétel, vagy útját állná a kolonoszkópia-kapacitás?</p>
+            <dl>
+            <dt>Minek kell változnia?</dt><dd>A részvételnek: ma a meghívottak kb. 26%-a vesz részt</dd>
+            <dt>Időtáv</dt><dd>2025–2040, mert a megelőzés hatása évek múlva látszik</dd>
+            <dt>A modell része</dt><dd>Részvétel, kolonoszkópiás várólista, eltávolított elváltozások, látható rákos esetek</dd>
+            <dt>Egyelőre kimarad</dt><dd>Életkori, nemi és megyei különbségek, költségek, személyzet, korábbi szűrések</dd>
+            </dl></div></div>
+            <div class="foot"><span>Adatvezérelt egészségügyi ismeretek I. · Egyéni feladat</span><span>8 / 16</span></div>
+            </section>
+
+            <!-- 9 Mi mire hat, és hol zárul be a kör? -->
+            <section class="slide sd ">
+            <div class="kicker">Modellépítés · 2. lépés: hurkok</div>
+            <h1 style="font-size: 46px">Mi mire hat, és hol zárul be a kör?</h1>
+            <p class="lead">Plusz: a két változó azonos irányba mozog. Mínusz: ellentétes irányba.</p>
+            <div class="body"><svg viewBox="0 0 1472 600" width="1472" height="600" role="img" aria-label="Oksági hurokdiagram: két kiegyenlítő hurok a részvétel körül, az egyik a várólistán, a másik a látható rákos eseteken keresztül">
+            <defs><marker id="sd-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4a9aa6"/></marker></defs>
+            <g font-size="25" text-anchor="middle">
             <g class="f" data-f="1">
-              <path
-                class="lk"
-                marker-end="url(#a)"
-                d="M690 262Q640 120 522 108"
-              />
-              <text class="sg" x="650" y="130">+</text>
-              <path class="lk" marker-end="url(#a)" d="M400 142L400 426" />
-              <text class="sg" x="372" y="412">+</text>
-              <path
-                class="lk"
-                marker-end="url(#a)"
-                d="M500 462Q640 450 690 342"
-              />
-              <text class="sg" x="706" y="386">−</text>
-              <rect class="nd" x="280" y="72" width="240" height="68" rx="10" />
-              <text x="400" y="114">People waiting</text>
-              <rect
-                class="nd"
-                x="300"
-                y="430"
-                width="200"
-                height="68"
-                rx="10"
-              />
-              <text x="400" y="472">Waiting time</text>
-              <text class="b" x="516" y="278" font-size="26">Queue loop</text>
-              <text x="516" y="312" font-size="22">balancing</text>
-            </g>
+            <path class="lk" marker-end="url(#sd-a)" d="M690 262Q640 120 522 108"/><text class="sg" x="650" y="130">+</text>
+            <path class="lk" marker-end="url(#sd-a)" d="M400 142V426"/><text class="sg" x="372" y="412">+</text>
+            <path class="lk" marker-end="url(#sd-a)" d="M500 462Q640 450 690 342"/><text class="sg" x="640" y="380">−</text>
+            <rect class="var" x="280" y="72" width="240" height="68" rx="10"/><text x="400" y="114">Várakozók száma</text>
+            <rect class="var" x="300" y="430" width="200" height="68" rx="10"/><text x="400" y="472">Várakozási idő</text>
+            <text class="b" x="514" y="278" font-size="26">Várólista-hurok</text><text x="514" y="312" font-size="22">kiegyenlítő</text></g>
             <g class="f" data-f="2">
-              <path
-                class="lk"
-                marker-end="url(#a)"
-                d="M782 262Q820 120 936 108"
-              />
-              <text class="sg" x="826" y="130">+</text>
-              <path
-                class="lk"
-                marker-end="url(#a)"
-                d="M1180 108Q1300 120 1318 260"
-              />
-              <text class="sg" x="1342" y="246">−</text>
-              <text x="1330" y="142" font-size="22" text-anchor="start">
-                takes years
-              </text>
-              <path
-                class="lk"
-                marker-end="url(#a)"
-                d="M1318 336Q1300 455 1164 463"
-              />
-              <text class="sg" x="1180" y="440">+</text>
-              <path
-                class="lk"
-                marker-end="url(#a)"
-                d="M960 463Q820 450 782 342"
-              />
-              <text class="sg" x="766" y="386">+</text>
-              <rect class="nd" x="940" y="72" width="240" height="68" rx="10" />
-              <text x="1060" y="114">Lesions removed</text>
-              <rect
-                class="nd"
-                x="1180"
-                y="264"
-                width="280"
-                height="68"
-                rx="10"
-              />
-              <text x="1320" y="306">Visible cancer cases</text>
-              <rect
-                class="nd"
-                x="960"
-                y="430"
-                width="200"
-                height="68"
-                rx="10"
-              />
-              <text x="1060" y="472">Perceived risk</text>
-              <text class="b" x="1014" y="278" font-size="26">
-                Invisible success loop
-              </text>
-              <text x="1014" y="312" font-size="22">balancing</text>
-            </g>
+            <path class="lk" marker-end="url(#sd-a)" d="M782 262Q810 130 906 108"/><text class="sg" x="818" y="130">+</text>
+            <path class="lk" marker-end="url(#sd-a)" d="M1210 108Q1306 130 1318 260"/><text class="sg" x="1342" y="246">−</text><text x="1312" y="142" font-size="22" text-anchor="start">évek múlva</text>
+            <path class="lk" marker-end="url(#sd-a)" d="M1318 336Q1300 455 1164 463"/><text class="sg" x="1180" y="440">+</text>
+            <path class="lk" marker-end="url(#sd-a)" d="M960 463Q820 450 782 342"/><text class="sg" x="834" y="380">+</text>
+            <rect class="var" x="910" y="72" width="300" height="68" rx="10"/><text x="1060" y="114">Eltávolított elváltozások</text>
+            <rect class="var" x="1180" y="264" width="280" height="68" rx="10"/><text x="1320" y="306">Látható rákos esetek</text>
+            <rect class="var" x="960" y="430" width="200" height="68" rx="10"/><text x="1060" y="472">Kockázatérzet</text>
+            <text class="b" x="1014" y="278" font-size="26">Láthatatlan siker hurka</text><text x="1014" y="312" font-size="22">kiegyenlítő</text></g>
             <g class="f" data-f="3">
-              <path class="lk" marker-end="url(#a)" d="M232 464L296 464" />
-              <text class="sg" x="264" y="446">−</text>
-              <rect
-                x="2"
-                y="430"
-                width="230"
-                height="68"
-                rx="10"
-                fill="#fff"
-                stroke="#235f69"
-                stroke-width="2"
-              />
-              <text x="117" y="472" font-size="23">Colonoscopy capacity</text>
-              <path class="lk" marker-end="url(#a)" d="M736 516L736 342" />
-              <text class="sg" x="712" y="502">+</text>
-              <rect
-                x="626"
-                y="518"
-                width="220"
-                height="68"
-                rx="10"
-                fill="#fff"
-                stroke="#235f69"
-                stroke-width="2"
-              />
-              <text x="736" y="560" font-size="23">Mailed test kits</text>
-            </g>
-            <rect
-              x="626"
-              y="266"
-              width="220"
-              height="72"
-              rx="10"
-              fill="#235f69"
-            />
-            <text class="b" x="736" y="311" style="fill: #fff" font-size="28">
-              Participation
-            </text>
-          </g>
-        </svg>
-      </div>
-    </section>
+            <path class="lk" marker-end="url(#sd-a)" d="M222 464H296"/><text class="sg" x="260" y="446">−</text><rect class="ext" x="12" y="422" width="210" height="84" rx="10"/><text x="117" y="457" font-size="23">Kolonoszkópia-</text><text x="117" y="486" font-size="23">kapacitás</text>
+            <path class="lk" marker-end="url(#sd-a)" d="M736 516V342"/><text class="sg" x="712" y="502">+</text><rect class="ext" x="626" y="518" width="220" height="68" rx="10"/><text x="736" y="560" font-size="23">Postázott teszt</text></g>
+            <rect x="626" y="266" width="220" height="72" rx="10" fill="#235f69"/><text class="b" x="736" y="311" style="fill: #fff" font-size="28">Részvétel</text>
+            </g></svg></div>
+            <div class="foot"><span>Adatvezérelt egészségügyi ismeretek I. · Egyéni feladat</span><span>9 / 16</span></div>
+            </section>
 
-    <section class="slide" data-step="Stocks">
-      <h1>Sort the variables into stocks and flows</h1>
-      <p class="lead">
-        Freeze time. Whatever you can still count is a stock (box). Whatever is
-        measured per year is a flow (valve).
-      </p>
-      <div class="body">
-        <svg
-          viewBox="0 0 1472 600"
-          width="1472"
-          height="600"
-          role="img"
-          aria-label="Stock and flow diagram with three stocks: waiting for colonoscopy, lesions removed, and participation"
-        >
-          <defs>
-            <marker
-              id="p"
-              viewBox="0 0 10 10"
-              refX="8"
-              refY="5"
-              markerWidth="3"
-              markerHeight="3"
-              orient="auto"
-            >
-              <path d="M0 0L10 5L0 10z" fill="#1d3f6e" />
-            </marker>
-          </defs>
-          <g font-size="24" text-anchor="middle">
+            <!-- 10 Mi halmozódik, és mi áramlik? -->
+            <section class="slide sd ">
+            <div class="kicker">Modellépítés · 3. lépés: állományok és áramlások</div>
+            <h1 style="font-size: 46px">Mi halmozódik, és mi áramlik?</h1>
+            <p class="lead">Állítsuk meg az időt: ami így is megszámolható, az állomány (doboz). Amit évente mérünk, az áramlás (szelep).</p>
+            <div class="body"><svg viewBox="0 0 1472 600" width="1472" height="600" role="img" aria-label="Állomány-áramlás diagram három állománnyal: kolonoszkópiára várók, eltávolított elváltozások, részvétel">
+            <defs><marker id="sd-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="3" markerHeight="3" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1d3f6e"/></marker>
+            <path id="sd-cloud" d="M-26 18a15 15 0 0 1-2-30a20 20 0 0 1 36-8a16 16 0 0 1 22 14a13 13 0 0 1-2 24z"/></defs>
+            <g font-size="24" text-anchor="middle">
             <g class="f" data-f="1">
-              <path class="pipe" marker-end="url(#p)" d="M70 130H336" />
-              <circle class="cl" cx="46" cy="130" r="28" />
-              <path class="vl" d="M196 108L244 152V108L196 152z" />
-              <text x="220" y="88">new referrals</text>
-              <path class="pipe" marker-end="url(#p)" d="M602 130H850" />
-              <circle class="cl" cx="880" cy="130" r="28" />
-              <path class="vl" d="M716 108L764 152V108L716 152z" />
-              <text x="740" y="88">colonoscopies done</text>
-              <path class="pipe" marker-end="url(#p)" d="M1010 130H1206" />
-              <circle class="cl" cx="990" cy="130" r="28" />
-              <path class="vl" d="M1076 108L1124 152V108L1076 152z" />
-              <text x="1088" y="88">lesions found</text>
-              <path class="pipe" marker-end="url(#p)" d="M560 450H336" />
-              <circle class="cl" cx="584" cy="450" r="28" />
-              <path class="vl" d="M426 428L474 472V428L426 472z" />
-              <text x="466" y="394">change in participation</text>
-            </g>
+            <path class="pipe" marker-end="url(#sd-p)" d="M70 130H336"/><use class="cloud" href="#sd-cloud" x="46" y="130"/><path class="valve" d="M196 108L244 152V108L196 152z"/><text x="220" y="88">új beutalások</text>
+            <path class="pipe" marker-end="url(#sd-p)" d="M602 130H832"/><use class="cloud" href="#sd-cloud" x="880" y="130"/><path class="valve" d="M696 108L744 152V108L696 152z"/><text x="742" y="70">elvégzett kolonoszkópiák</text>
+            <path class="pipe" marker-end="url(#sd-p)" d="M1010 130H1206"/><use class="cloud" href="#sd-cloud" x="996" y="130"/><path class="valve" d="M1086 108L1134 152V108L1086 152z"/><text x="1092" y="70">talált elváltozások</text>
+            <path class="pipe" marker-end="url(#sd-p)" d="M560 430H336"/><use class="cloud" href="#sd-cloud" x="584" y="430"/><path class="valve" d="M426 408L474 452V408L426 452z"/><text x="466" y="374">részvétel változása</text></g>
             <g class="f" data-f="2">
-              <path
-                class="lk"
-                marker-end="url(#a)"
-                d="M200 398Q196 270 217 162"
-              />
-              <path class="lk" marker-end="url(#a)" d="M92 240L192 162" />
-              <text x="74" y="268">people invited</text>
-              <path
-                class="lk"
-                marker-end="url(#a)"
-                d="M762 152Q915 270 1078 162"
-              />
-              <path class="lk" marker-end="url(#a)" d="M500 184L536 270" />
-              <text x="552" y="300">waiting time</text>
-              <path class="lk" marker-end="url(#a)" d="M740 226V162" />
-              <path class="lk" marker-end="url(#a)" d="M682 256L628 284" />
-              <text x="740" y="254">capacity</text>
-              <path
-                class="lk"
-                marker-end="url(#a)"
-                d="M624 308Q760 330 826 420"
-              />
-              <path class="lk" marker-end="url(#a)" d="M1336 184V422" />
-              <text x="1336" y="456">visible cancer cases</text>
-              <path class="lk" marker-end="url(#a)" d="M1218 450H976" />
-              <text x="852" y="456">target participation</text>
-              <path
-                class="lk"
-                marker-end="url(#a)"
-                d="M852 474Q660 600 458 484"
-              />
-              <text x="1062" y="536">mailed kits</text>
-              <path class="lk" marker-end="url(#a)" d="M996 524L918 472" />
-            </g>
-            <rect class="st" x="340" y="80" width="260" height="100" />
-            <text class="b" x="470" y="122">Waiting for</text>
-            <text class="b" x="470" y="152">colonoscopy</text>
-            <rect class="st" x="1210" y="80" width="252" height="100" />
-            <text class="b" x="1336" y="138">Lesions removed</text>
-            <rect class="st" x="62" y="400" width="270" height="100" />
-            <text class="b" x="197" y="458">Participation</text>
-          </g>
-        </svg>
-      </div>
-    </section>
+            <path class="lk" marker-end="url(#sd-a)" d="M200 378Q196 270 217 162"/>
+            <path class="lk" marker-end="url(#sd-a)" d="M92 240L192 162"/><text x="74" y="268">meghívottak</text>
+            <path class="lk" marker-end="url(#sd-a)" d="M744 154Q920 270 1088 162"/>
+            <path class="lk" marker-end="url(#sd-a)" d="M500 184L532 262"/><text x="548" y="292">várakozási idő</text>
+            <path class="lk" marker-end="url(#sd-a)" d="M724 226V162"/><path class="lk" marker-end="url(#sd-a)" d="M668 254L634 272"/><text x="724" y="254">kapacitás</text>
+            <path class="lk" marker-end="url(#sd-a)" d="M632 298Q770 315 830 400"/>
+            <path class="lk" marker-end="url(#sd-a)" d="M1336 184V402"/><text x="1336" y="436">látható rákos esetek</text>
+            <path class="lk" marker-end="url(#sd-a)" d="M1218 430H966"/><text x="858" y="436">várható részvétel</text>
+            <path class="lk" marker-end="url(#sd-a)" d="M852 454Q660 570 458 464"/>
+            <text x="1090" y="516">postázott teszt</text><path class="lk" marker-end="url(#sd-a)" d="M1006 502L928 452"/></g>
+            <rect class="st" x="340" y="80" width="260" height="100"/><text class="b" x="470" y="122">Kolonoszkópiára</text><text class="b" x="470" y="152">várók</text>
+            <rect class="st" x="1210" y="80" width="252" height="100"/><text class="b" x="1336" y="122">Eltávolított</text><text class="b" x="1336" y="152">elváltozások</text>
+            <rect class="st" x="62" y="380" width="270" height="100"/><text class="b" x="197" y="438">Részvétel</text>
+            <g font-size="21" text-anchor="start"><use class="cloud" href="#sd-cloud" x="46" y="576" transform="translate(12 172) scale(.7)"/><text x="86" y="582">Felhő: a modell határa. Ami innen jön vagy ide távozik, azt már nem követjük. Egyszerűsített első változat a 6. dia láncához képest.</text></g>
+            </g></svg></div>
+            <div class="foot"><span>Adatvezérelt egészségügyi ismeretek I. · Egyéni feladat</span><span>10 / 16</span></div>
+            </section>
 
-    <section class="slide" data-step="Equations">
-      <h1>Turn every box and valve into an equation</h1>
-      <p class="lead">
-        A stock adds up its flows. A flow is a rule that depends on the stocks.
-        Vensim or PySD does the solving.
-      </p>
-      <div class="body">
-        <table>
-          <tr>
-            <th style="width: 290px">Variable</th>
-            <th>Equation</th>
-            <th style="width: 210px">Unit</th>
-          </tr>
-          <tr>
-            <td><b>Waiting for colonoscopy</b></td>
-            <td>
-              <code>previous + (new referrals − colonoscopies done) × dt</code>
-            </td>
-            <td>people</td>
-          </tr>
-          <tr>
-            <td><b>Lesions removed</b></td>
-            <td><code>previous + lesions found × dt</code></td>
-            <td>people treated</td>
-          </tr>
-          <tr>
-            <td><b>Participation</b></td>
-            <td>
-              <code
-                >previous + (target − participation) / adjustment time ×
-                dt</code
-              >
-            </td>
-            <td>share of invited</td>
-          </tr>
-          <tr>
-            <td>New referrals</td>
-            <td>
-              <code>invited × participation × positivity × adherence</code>
-            </td>
-            <td>people / year</td>
-          </tr>
-          <tr>
-            <td>Colonoscopies done</td>
-            <td><code>min(capacity, waiting / shortest wait)</code></td>
-            <td>people / year</td>
-          </tr>
-          <tr>
-            <td>Lesions found</td>
-            <td><code>colonoscopies done × detection rate</code></td>
-            <td>people / year</td>
-          </tr>
-          <tr>
-            <td>Visible cancer cases</td>
-            <td><code>10,000 − lesions removed × progression rate</code></td>
-            <td>people / year</td>
-          </tr>
-          <tr>
-            <td>Target participation</td>
-            <td>
-              <code
-                >reference × (visible cases / 10,000) / (1 + 5% × months over
-                1)</code
-              >
-            </td>
-            <td>share of invited</td>
-          </tr>
-        </table>
-      </div>
-    </section>
+            <!-- 11 Minden dobozból és szelepből egyenlet lesz -->
+            <section class="slide sd ">
+            <div class="kicker">Modellépítés · 4. lépés: egyenletek</div>
+            <h1 style="font-size: 46px">Minden dobozból és szelepből egyenlet lesz</h1>
+            <p class="lead">Az állomány összegzi az áramlásait, az áramlás az állományoktól függ. A számítást PySD végezheti, itt a böngésző futtatja.</p>
+            <div class="body"><table>
+            <tr><th style="width: 320px">Változó</th><th>Egyenlet</th><th style="width: 230px">Mértékegység</th></tr>
+            <tr><td><b>Kolonoszkópiára várók</b></td><td><code>előző + (új beutalások − elvégzett kolonoszkópiák) × dt</code></td><td>fő</td></tr>
+            <tr><td><b>Eltávolított elváltozások</b></td><td><code>előző + talált elváltozások × dt</code></td><td>kezelt fő</td></tr>
+            <tr><td><b>Részvétel</b></td><td><code>előző + (várható − jelenlegi részvétel) / igazodási idő × dt</code></td><td>meghívottak %-a</td></tr>
+            <tr><td>Új beutalások</td><td><code>meghívottak × részvétel × pozitív arány × megjelenés</code></td><td>fő / év</td></tr>
+            <tr><td>Elvégzett kolonoszkópiák</td><td><code>min(kapacitás, várók / legrövidebb várakozás)</code></td><td>fő / év</td></tr>
+            <tr><td>Talált elváltozások</td><td><code>elvégzett kolonoszkópiák × találati arány</code></td><td>fő / év</td></tr>
+            <tr><td>Látható rákos esetek</td><td><code>10 000 − eltávolított elváltozások × rákká alakulás</code></td><td>fő / év</td></tr>
+            <tr><td>Várható részvétel</td><td><code>alaprészvétel × (látható esetek / 10 000) / (1 + 5% × többlethónapok)</code></td><td>meghívottak %-a</td></tr>
+            </table></div>
+            <div class="foot"><span>Adatvezérelt egészségügyi ismeretek I. · Egyéni feladat</span><span>11 / 16</span></div>
+            </section>
 
-    <section class="slide" data-step="Numbers">
-      <h1>Give every constant a number, and admit which are guesses</h1>
-      <div class="body" style="top: 150px">
-        <table>
-          <tr>
-            <th style="width: 400px">Constant</th>
-            <th class="n" style="width: 200px">Value</th>
-            <th style="padding-left: 50px">Where it comes from</th>
-          </tr>
-          <tr>
-            <td>Reference participation</td>
-            <td class="n">26%</td>
-            <td style="padding-left: 50px">
-              <b>Data.</b> 25.6% of invited people, 2024 press figure
-            </td>
-          </tr>
-          <tr>
-            <td>Detection rate</td>
-            <td class="n">50%</td>
-            <td style="padding-left: 50px">
-              <b>Data.</b> 1,739 screening colonoscopies (Magyar et al. 2024)
-            </td>
-          </tr>
-          <tr>
-            <td>Cancer cases without the programme</td>
-            <td class="n">10,000 / year</td>
-            <td style="padding-left: 50px">
-              <b>Data, rounded.</b> More than 10,000 new cases a year today
-            </td>
-          </tr>
-          <tr>
-            <td>Colonoscopy adherence</td>
-            <td class="n">60%</td>
-            <td style="padding-left: 50px">
-              <b>Borrowed.</b> Assumption in the MISCAN-Colon Hungary model
-            </td>
-          </tr>
-          <tr>
-            <td>People invited</td>
-            <td class="n">625,000 / year</td>
-            <td style="padding-left: 50px">
-              <b>Estimate.</b> Half of about 2.5 million people, every two years
-            </td>
-          </tr>
-          <tr>
-            <td>Positive tests</td>
-            <td class="n">10%</td>
-            <td style="padding-left: 50px">
-              <b>Estimate.</b> The pilot found about 13%, with a different
-              cut-off
-            </td>
-          </tr>
-          <tr>
-            <td>Colonoscopy capacity</td>
-            <td class="n">12,000 / year</td>
-            <td style="padding-left: 50px">
-              <b>Guess.</b> No public data, and the result depends on it
-            </td>
-          </tr>
-          <tr>
-            <td>Participation lost to waiting</td>
-            <td class="n">5% / month</td>
-            <td style="padding-left: 50px">
-              <b>Guess.</b> Applies to each month beyond the first
-            </td>
-          </tr>
-          <tr>
-            <td>Progression rate, adjustment time</td>
-            <td class="n">1% / year, 1 year</td>
-            <td style="padding-left: 50px">
-              <b>Guess.</b> The shortest wait, one month, follows the 4-week
-              rule
-            </td>
-          </tr>
-        </table>
-      </div>
-    </section>
+            <!-- 12 Minden állandó számot kap, a becslést is jelöljük -->
+            <section class="slide sd ">
+            <div class="kicker">Modellépítés · 5. lépés: számok</div>
+            <h1 style="font-size: 46px">Minden állandó számot kap, a becslést is jelöljük</h1>
+            <div class="body hi"><table>
+            <tr><th style="width: 400px">Állandó</th><th class="num" style="width: 220px">Érték</th><th>Honnan származik?</th></tr>
+            <tr><td>Alaprészvétel</td><td class="num">26%</td><td><b>Adat.</b> A meghívottak 25,6%-a, 2024-es sajtóadat</td></tr>
+            <tr><td>Találati arány</td><td class="num">50%</td><td><b>Adat.</b> 1739 szűrési kolonoszkópia (Magyar és mtsai, 2024)</td></tr>
+            <tr><td>Rákos esetek program nélkül</td><td class="num">10 000 / év</td><td><b>Kerekített adat.</b> Ma évente több mint 10 000 új eset</td></tr>
+            <tr><td>Megjelenés kolonoszkópián</td><td class="num">60%</td><td><b>Átvett érték.</b> A MISCAN-Colon magyar modell feltevése</td></tr>
+            <tr><td>Meghívottak</td><td class="num">625 000 / év</td><td><b>Becslés.</b> Kb. 2,5 millió ember fele, kétévente</td></tr>
+            <tr><td>Pozitív tesztek aránya</td><td class="num">10%</td><td><b>Becslés.</b> A pilotban kb. 13% volt, más küszöbértékkel</td></tr>
+            <tr><td>Kolonoszkópia-kapacitás</td><td class="num">12 000 / év</td><td><b>Feltevés.</b> Nincs nyilvános adat, pedig az eredmény ezen múlik</td></tr>
+            <tr><td>Várakozás miatti visszaesés</td><td class="num">5% / hónap</td><td><b>Feltevés.</b> Az első hónapon túl minden hónapra</td></tr>
+            <tr><td>Rákká alakulás</td><td class="num">1% / év</td><td><b>Feltevés.</b> Az eltávolított elváltozásokra vetítve</td></tr>
+            <tr><td>Igazodási idő</td><td class="num">1 év</td><td><b>Feltevés.</b> A legrövidebb várakozás 1 hónap, a 4 hetes szabály alapján</td></tr>
+            </table></div>
+            <div class="foot"><span>Adatvezérelt egészségügyi ismeretek I. · Egyéni feladat</span><span>12 / 16</span></div>
+            </section>
 
-    <section class="slide" data-step="Run">
-      <h1>
-        Run it: mailed kits lift participation, then the queue pulls it back
-      </h1>
-      <div class="body" style="top: 136px">
-        <div class="leg">
-          <span
-            ><i class="key" style="background: var(--base)"></i>No change</span
-          ><span
-            ><i class="key" style="background: var(--kits)"></i>Mailed kits
-            (reference participation 40%)</span
-          ><span
-            ><i class="key" style="background: var(--both)"></i>Mailed kits and
-            capacity of 17,000</span
-          >
+            <!-- 13 A postázott teszt növeli a részvételt, a várólista visszahúzza -->
+            <section class="slide sd ">
+            <div class="kicker">Modellépítés · 6. lépés: futtatás</div>
+            <h1 style="font-size: 46px">A postázott teszt növeli a részvételt, a várólista visszahúzza</h1>
+            <div class="body hi">
+            <div class="leg"><span><i class="key" style="background: #7c827d"></i>Változatlan működés</span><span><i class="key" style="background: #f47230"></i>Postázott teszt (40%-os alaprészvétel)</span><span><i class="key" style="background: #257de0"></i>Postázott teszt és 17 000-es kapacitás</span></div>
+            <div class="row"><div class="ch" id="sd-c1"></div><div class="ch" id="sd-c2"></div></div>
+            <table id="sd-t" style="margin-top: 14px; font-size: 22px"></table>
+            <p class="small">Szimuláció az 5. lépés szemléltető számaival, nem előrejelzés.</p></div>
+            <div class="foot"><span>Adatvezérelt egészségügyi ismeretek I. · Egyéni feladat</span><span>13 / 16</span></div>
+            </section>
+
+            <!-- 14 Próbáljuk elrontani, mielőtt megbízunk benne -->
+            <section class="slide sd ">
+            <div class="kicker">Modellépítés · 7. lépés: tesztelés</div>
+            <h1 style="font-size: 46px">Próbáljuk elrontani, mielőtt megbízunk benne</h1>
+            <p class="lead">A múltbeli adatokra illeszkedő modell szerkezete is lehet hibás, ezért a szerkezetet is tesztelni kell.</p>
+            <div class="body"><table>
+            <tr><th style="width: 290px">Teszt</th><th style="width: 530px">Mit csináltunk?</th><th>Mi történt?</th></tr>
+            <tr><td><b>Szélsőérték</b></td><td>Senkit sem hívunk meg</td><td>A várólista kiürül, nincs új találat, ahogy várható</td></tr>
+            <tr><td><b>Időlépés</b></td><td>Felezzük a számítási lépést</td><td>Alig változik: a várakozás 2030-ban így is 5,7 hónap</td></tr>
+            <tr><td><b>Összevetés a valósággal</b></td><td>Éves tesztszám a nyilvántartáshoz képest</td><td>A modellben kb. 162 000. A valóságban évi 141–179 ezer beteg (2008–2021, minden székletvérteszt)</td></tr>
+            <tr><td><b>Érzékenység</b></td><td>Postázott teszt, havi 2% vagy 10% visszaeséssel a várakozás miatt</td><td>A várakozás 2040-ben 9,4, illetve 2,5 hónap, de a részvétel mindkétszer 31–32%</td></tr>
+            <tr><td><b>Hurok kikapcsolása</b></td><td>A láthatatlan siker hurka nélkül, postázott teszttel és több kapacitással</td><td>A részvétel 2040-ben 36% helyett 40%: lassú, gyengébb hurok</td></tr>
+            <tr><td><b>Kalibráció</b></td><td>A feltevések illesztése éves programadatokra</td><td><b>Még nem történt meg.</b> Az adatokat az NNGYK-tól kell kikérni</td></tr>
+            </table></div>
+            <div class="foot"><span>Adatvezérelt egészségügyi ismeretek I. · Egyéni feladat</span><span>14 / 16</span></div>
+            </section>
+
+            <!-- 15 A kapacitás szabja meg a részvétel felső határát -->
+            <section class="slide sd ">
+            <div class="kicker">Modellépítés · 8. lépés: beavatkozások</div>
+            <h1 style="font-size: 46px">A kapacitás szabja meg a részvétel felső határát</h1>
+            <div class="body hi">
+            <div class="ctl">
+            <label>Alaprészvétel <b id="sd-o1"></b><input id="sd-s1" type="range" min="20" max="60" step="1" value="40" /></label>
+            <label>Kolonoszkópia-kapacitás évente <b id="sd-o2"></b><input id="sd-s2" type="range" min="6000" max="40000" step="500" value="12000" /></label>
+            <label>Meghívottak évente <b id="sd-o3"></b><input id="sd-s3" type="range" min="300000" max="1250000" step="25000" value="625000" /></label></div>
+            <div class="leg"><span><i class="key" style="background: #7c827d"></i>Változatlan működés</span><span><i class="key" style="background: #257de0"></i>Beállított beavatkozás</span></div>
+            <div class="row"><div class="ch" id="sd-c3"></div><div class="ch" id="sd-c4"></div></div>
+            <p class="say" id="sd-say" aria-live="polite"></p></div>
+            <div class="foot"><span>Adatvezérelt egészségügyi ismeretek I. · Egyéni feladat</span><span>15 / 16</span></div>
+            </section>
+
+            <!-- 16 Az első változat vázlat, ezért újra körbemegyünk -->
+            <section class="slide sd ">
+            <div class="kicker">Modellépítés · Következő lépések</div>
+            <h1 style="font-size: 46px">Az első változat vázlat, ezért újra körbemegyünk</h1>
+            <p class="lead">Minden teszt visszavezet egy korábbi lépéshez. A modell a tanulságos hibáiból javul.</p>
+            <div class="body"><div class="two">
+            <div><h2>Mire utal ez a változat?</h2><ul>
+            <li>A nagyobb részvétel csak addig segít, amíg a kolonoszkópia-kapacitás bírja</li>
+            <li>Egy kampány két évig sikeresnek látszhat, aztán a hatása gyengül</li>
+            <li>A kapacitás az a szám, amelyet a leginkább érdemes kideríteni</li></ul></div>
+            <div><h2>Mi kell a következőhöz?</h2><ul>
+            <li>Éves NNGYK-adatok megyénként: meghívott, beküldött, pozitív, kolonoszkópia, várakozási idő</li>
+            <li>Kalibráció az évek egy részén, ellenőrzés a többin</li>
+            <li>Összevetés a MISCAN-Colon magyar modell közölt eredményeivel</li></ul></div></div></div>
+            <div class="src">Források: Kívés és mtsai, Magyar Onkológia 2022 (tesztszám); Magyar és mtsai 2024 (találati arány); MISCAN-Colon Magyarország (megjelenés); Rutka és mtsai 2017, 2020 (csongrádi pilot); OECD/EC országprofil 2025 (esetszám); 2024-es sajtóadat (részvétel)</div>
+            <div class="foot"><span>Adatvezérelt egészségügyi ismeretek I. · Egyéni feladat</span><span>16 / 16</span></div>
+            </section>
         </div>
-        <div class="row">
-          <div class="ch" id="c1"></div>
-          <div class="ch" id="c2"></div>
-        </div>
-        <table style="margin-top: 18px; font-size: 22px" id="t1"></table>
-        <p style="font-size: 20px; color: var(--muted); margin-top: 12px">
-          Simulated with the illustrative numbers from step 5. This is not a
-          forecast.
-        </p>
-      </div>
-    </section>
+        <div class="nav"><button id="prev" aria-label="Előző">‹</button><button id="next" aria-label="Következő">›</button></div>
 
-    <section class="slide" data-step="Test">
-      <h1>Try to break the model before trusting it</h1>
-      <p class="lead">
-        A model that only fits past data can still have the wrong structure, so
-        test the structure too.
-      </p>
-      <div class="body">
-        <table>
-          <tr>
-            <th style="width: 300px">Test</th>
-            <th style="width: 500px">What we did</th>
-            <th>What happened</th>
-          </tr>
-          <tr>
-            <td><b>Extreme values</b></td>
-            <td>Invite nobody</td>
-            <td>
-              The queue empties and no more lesions are found, as it should
-            </td>
-          </tr>
-          <tr>
-            <td><b>Time step</b></td>
-            <td>Halve the calculation step</td>
-            <td>Results barely move (wait in 2030 stays at 5.7 months)</td>
-          </tr>
-          <tr>
-            <td><b>Reality check</b></td>
-            <td>Compare tests per year with records</td>
-            <td>
-              The model gives about 162,000. Records show 141,000 to 179,000
-              patients a year in 2008–2021, for all stool blood tests
-            </td>
-          </tr>
-          <tr>
-            <td><b>Sensitivity</b></td>
-            <td>
-              Mailed kits, with 2% or 10% of participation lost per month of
-              waiting
-            </td>
-            <td>
-              The 2040 wait ranges from 9.4 to 2.5 months, but participation
-              still ends near 31–32%
-            </td>
-          </tr>
-          <tr>
-            <td><b>Remove a loop</b></td>
-            <td>Switch off invisible success, with kits and extra capacity</td>
-            <td>
-              Participation in 2040 is 40% instead of 36%: a slow, weaker loop
-            </td>
-          </tr>
-          <tr>
-            <td><b>Calibration</b></td>
-            <td>Fit the guesses to yearly programme data</td>
-            <td>
-              <b>Not done yet.</b> The data has to be requested from NNGYK
-            </td>
-          </tr>
-        </table>
-      </div>
-    </section>
+        <script>
+            // ---- cause tree (slide 5) ----
+            (function () {
+                const T = document.getElementById("tree");
+                const X0 = 0,
+                    PW = 190,
+                    CX = 236,
+                    CP = 210,
+                    BW = 178,
+                    Y0 = 78,
+                    RP = 120,
+                    BH = 96;
+                const cx = (c) => (c === 0 ? X0 : CX + (c - 1) * CP);
+                const ry = (r) => Y0 + r * RP;
+                // headers
+                const hdr = (x, w, t, cls) => {
+                    const d = document.createElement("div");
+                    d.className = "hdr " + (cls || "");
+                    d.style.left = x + "px";
+                    d.style.width = w + "px";
+                    d.innerHTML = t;
+                    T.appendChild(d);
+                };
+                hdr(X0, PW, "TELJESÍTMÉNY-<br>PROBLÉMA", "p");
+                for (let c = 1; c <= 5; c++) hdr(cx(c), BW, c + ". MIÉRT?");
+                const nodes = {};
+                const node = (id, c, r, t, cls) => {
+                    const d = document.createElement("div");
+                    d.className = "nd " + (cls || "");
+                    d.style.left = cx(c) + "px";
+                    d.style.top = ry(r) + "px";
+                    d.style.width = BW + "px";
+                    d.style.height = BH + "px";
+                    d.textContent = t;
+                    T.appendChild(d);
+                    nodes[id] = { x: cx(c), y: ry(r), w: BW, h: BH };
+                };
+                // problem spanning all rows
+                const p = document.createElement("div");
+                p.className = "nd prob";
+                p.style.left = X0 + "px";
+                p.style.top = Y0 + "px";
+                p.style.width = PW + "px";
+                p.style.height = 4 * RP + BH + "px";
+                p.textContent = "Alacsony részvétel a vastagbélrák-\nszűrésben (~26%)";
+                T.appendChild(p);
+                nodes.P = { x: X0, y: Y0, w: PW, h: 4 * RP + BH };
+                // row 0 – hozzáférés
+                node("a1", 1, 0, "Külön út a háziorvoshoz a tesztért");
+                node("a2", 2, 0, "Nehéz bejutás: túlterhelt, betöltetlen praxisok");
+                node("a3", 3, 0, "Orvos- és szakdolgozóhiány");
+                node("a4", 4, 0, "Humánerőforrás-hiány (bérek, elvándorlás)", "root");
+                // row 1 – utánkövetés
+                node("b1", 1, 1, "Bizonytalan, lassú utánkövetés");
+                node("b2", 2, 1, "Szűk kolonoszkópia-kapacitás (hipotézis)", "hyp");
+                node("b3", 3, 1, "Endoszkópos személyzet hiánya");
+                // row 2 – távolság
+                node("c1", 1, 2, "Távolság, mobilitás (idősek, kistelepülések)");
+                node("c2", 2, 2, "Postai tesztküldés csak külön kérésre");
+                node("c3", 3, 2, "A folyamat a szolgáltató köré szervezett", "root");
+                // row 3 – kockázatérzet (5 miért lánca)
+                node("d1", 1, 3, "Alacsony kockázatérzet");
+                node("d2", 2, 3, "Ritkán látnak szűréssel megfogott esetet");
+                node("d3", 3, 3, "A megelőzött eset láthatatlan");
+                node("d4", 4, 3, "A haszon évek múlva, meg nem történt esetként jön");
+                node("d5", 5, 3, "Késleltetett, láthatatlan visszacsatolás", "root");
+                // row 4 – ösztönzők
+                node("e2", 2, 4, "Gyenge, kampányszerű felvilágosítás");
+                node("e3", 3, 4, "Kevéssé motivált háziorvosok");
+                node("e4", 4, 4, "Gyenge ösztönzők (65+ kikerül az indikátorokból)");
+                node("e5", 5, 4, "Az ösztönzés nem a részvételt jutalmazza", "root");
 
-    <section class="slide" data-step="Policies">
-      <h1>Compare policies: capacity sets the ceiling</h1>
-      <div class="body" style="top: 136px">
-        <div class="ctl">
-          <label
-            >Reference participation <b id="o1"></b
-            ><input id="s1" type="range" min="20" max="60" step="1" value="40"
-          /></label>
-          <label
-            >Colonoscopy capacity per year <b id="o2"></b
-            ><input
-              id="s2"
-              type="range"
-              min="6000"
-              max="40000"
-              step="500"
-              value="12000"
-          /></label>
-          <label
-            >People invited per year <b id="o3"></b
-            ><input
-              id="s3"
-              type="range"
-              min="300000"
-              max="1250000"
-              step="25000"
-              value="625000"
-          /></label>
-        </div>
-        <div class="leg">
-          <span
-            ><i class="key" style="background: var(--base)"></i>No change</span
-          ><span
-            ><i class="key" style="background: var(--both)"></i>Your
-            policy</span
-          >
-        </div>
-        <div class="row">
-          <div class="ch" id="c3"></div>
-          <div class="ch" id="c4"></div>
-        </div>
-        <p id="say" aria-live="polite"></p>
-      </div>
-    </section>
+                const NS = "http://www.w3.org/2000/svg";
+                const svg = document.createElementNS(NS, "svg");
+                svg.setAttribute("width", "1520");
+                svg.setAttribute("height", "690");
+                svg.innerHTML =
+                    '<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1d3f6e"/></marker></defs>';
+                T.insertBefore(svg, T.firstChild);
+                const line = (x1, y1, x2, y2, dash) => {
+                    const l = document.createElementNS(NS, "path");
+                    const mx = (x1 + x2) / 2;
+                    l.setAttribute("d", `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
+                    l.setAttribute("fill", "none");
+                    l.setAttribute("stroke", "#1d3f6e");
+                    l.setAttribute("stroke-width", "2.2");
+                    if (dash) l.setAttribute("stroke-dasharray", "6 5");
+                    l.setAttribute("marker-end", "url(#ah)");
+                    svg.appendChild(l);
+                };
+                const link = (a, b) => {
+                    const A = nodes[a],
+                        B = nodes[b];
+                    line(A.x + A.w, A.y + A.h / 2, B.x - 3, B.y + B.h / 2);
+                };
+                const plink = (b) => {
+                    const B = nodes[b];
+                    line(nodes.P.x + nodes.P.w, B.y + B.h / 2, B.x - 3, B.y + B.h / 2);
+                };
+                ["a1", "b1", "c1", "d1"].forEach(plink);
+                [
+                    ["a1", "a2"],
+                    ["a2", "a3"],
+                    ["a3", "a4"],
+                    ["b1", "b2"],
+                    ["b2", "b3"],
+                    ["b3", "a4"],
+                    ["c1", "c2"],
+                    ["c2", "c3"],
+                    ["d1", "d2"],
+                    ["d2", "d3"],
+                    ["d3", "d4"],
+                    ["d4", "d5"],
+                    ["d1", "e2"],
+                    ["e2", "e3"],
+                    ["e3", "e4"],
+                    ["e4", "e5"],
+                ].forEach((e) => link(...e));
+                // loop note
+                const nx = cx(5) + BW + 42,
+                    ny = ry(1) + 10;
+                const n = document.createElement("div");
+                n.className = "note";
+                n.style.left = nx + "px";
+                n.style.top = ny + "px";
+                n.style.width = 1520 - nx + "px";
+                n.innerHTML =
+                    "<b>↺ Kiegyenlítő hurok</b>A sikeres szűrés kevesebb látható esetet termel → kisebb kockázatérzet → kevesebb résztvevő. Évekes késleltetéssel.";
+                T.appendChild(n);
+                // dashed connector from d5 to note
+                const D = nodes.d5;
+                const pth = document.createElementNS(NS, "path");
+                pth.setAttribute("d", `M${D.x + D.w / 2},${D.y} C${D.x + D.w / 2},${ny + 150} ${nx - 30},${ny + 120} ${nx - 3},${ny + 90}`);
+                pth.setAttribute("fill", "none");
+                pth.setAttribute("stroke", "#1d3f6e");
+                pth.setAttribute("stroke-width", "2");
+                pth.setAttribute("stroke-dasharray", "6 5");
+                pth.setAttribute("marker-end", "url(#ah)");
+                svg.appendChild(pth);
+                const lg = document.createElement("div");
+                lg.className = "legend";
+                lg.style.left = nx + "px";
+                lg.style.top = ry(4) + 20 + "px";
+                lg.style.width = 1520 - nx + "px";
+                lg.innerHTML = "Sötét: gyökérok<br>Szaggatott keret: hipotézis, adattal ellenőrizendő";
+                T.appendChild(lg);
+            })();
 
-    <section class="slide">
-      <h1>The first version is a draft, so go round again</h1>
-      <p class="lead">
-        Each test sends you back to an earlier step. The model improves by being
-        wrong in useful ways.
-      </p>
-      <div class="body" style="top: 210px">
-        <div class="two">
-          <div>
-            <h2>What this version suggests</h2>
-            <ul>
-              <li>
-                More participation only helps as far as colonoscopy capacity
-                allows
-              </li>
-              <li>
-                A campaign can look like a success for two years, then fade
-              </li>
-              <li>Capacity is the number most worth finding out</li>
-            </ul>
-          </div>
-          <div>
-            <h2>What the next version needs</h2>
-            <ul>
-              <li>
-                Yearly NNGYK data by county: invited, returned, positive,
-                colonoscopies, waiting time
-              </li>
-              <li>
-                Calibration on some of those years, and a check against the rest
-              </li>
-              <li>
-                A comparison with the published MISCAN-Colon Hungary results
-              </li>
-            </ul>
-          </div>
-        </div>
-        <p
-          style="
-            position: absolute;
-            bottom: 14px;
-            font-size: 18px;
-            line-height: 1.4;
-            color: var(--muted);
-          "
-        >
-          Sources: Kívés et al., Magyar Onkológia 2022 (test volumes); Magyar et
-          al. 2024 (detection rate); MISCAN-Colon Hungary cost-benefit study
-          (adherence); Rutka et al. 2017, 2020 (Csongrád pilot); OECD/EC cancer
-          profile 2025 (cases); 2024 press figures (participation).
-        </p>
-      </div>
-    </section>
+            // ---- rendszerdinamikai modell és grafikonok (13. és 15. dia) ----
+            (function () {
+                function run(o){
+                  const c=Object.assign({invited:625000,ref:.26,pos:.10,adh:.60,cap:12000,detect:.5,prog:.01,cases:10000,loss:.05,adjust:1,shortest:1/12,dt:1/96,years:15},o);
+                  let Q=800,L=0,P=.26;const out=[],every=Math.round(.25/c.dt);
+                  for(let i=0;i<=Math.round(c.years/c.dt);i++){
+                    const wait=Q/(c.cap/12), referrals=c.invited*P*c.pos*c.adh, done=Math.min(c.cap,Q/c.shortest);
+                    const visible=c.cases-c.prog*L, target=c.ref*(visible/c.cases)/(1+c.loss*Math.max(0,wait-1));
+                    if(i%every===0)out.push({t:2025+i*c.dt,P:P*100,wait,L});
+                    Q+=c.dt*(referrals-done); L+=c.dt*done*c.detect; P+=c.dt*(target-P)/c.adjust;
+                  }
+                  return out;
+                }
+                // ---- charts ----
+                const dec=v=>v.toFixed(1).replace('.',',');
+                const NS='http://www.w3.org/2000/svg';
+                function el(n,a,p,t){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(t!=null)e.textContent=t;p.append(e);return e}
+                function chart(id,title,key,unit,series,H,minTop){
+                  const box=document.getElementById(id);box.replaceChildren();
+                  const h=document.createElement('h2');h.textContent=title;box.append(h);
+                  const W=710,l=58,r=14,t=12,b=32,peak=Math.max(minTop,...series.flatMap(s=>s.d.map(d=>d[key])));
+                  const step=[1,2,5,10,20,50,100].find(s=>peak/s<=5)||200,top=Math.ceil(peak/step)*step;
+                  const x=v=>l+(v-2025)/15*(W-l-r),y=v=>t+(1-v/top)*(H-t-b);
+                  const s=document.createElementNS(NS,'svg');s.setAttribute('viewBox',`0 0 ${W} ${H}`);s.setAttribute('width',W);s.setAttribute('height',H);
+                  s.setAttribute('role','img');s.setAttribute('aria-label',title+', 2025–2040');box.append(s);
+                  for(let v=0;v<=top;v+=step){el('line',{x1:l,x2:W-r,y1:y(v),y2:y(v),stroke:'#dfe4e2'},s);el('text',{x:l-10,y:y(v)+6,'text-anchor':'end',class:'ax'},s,v+(unit==='%'?'%':''))}
+                  for(const v of [2025,2030,2035,2040])el('text',{x:x(v),y:H-6,'text-anchor':v===2025?'start':v===2040?'end':'middle',class:'ax'},s,v);
+                  for(const q of series){el('path',{d:q.d.map((d,i)=>(i?'L':'M')+x(d.t).toFixed(1)+' '+y(d[key]).toFixed(1)).join(''),fill:'none',stroke:q.c,'stroke-width':3,'stroke-linejoin':'round'},s);
+                    const e=q.d[q.d.length-1];el('circle',{cx:x(e.t),cy:y(e[key]),r:6,fill:q.c,stroke:'#fff','stroke-width':2},s)}
+                  const hair=el('line',{y1:t,y2:H-b,stroke:'#62675f',visibility:'hidden'},s),tip=document.createElement('div');tip.className='tip';box.append(tip);
+                  s.onpointermove=e=>{const R=s.getBoundingClientRect(),px=(e.clientX-R.left)/R.width*W,n=series[0].d.length-1,i=Math.max(0,Math.min(n,Math.round((px-l)/(W-l-r)*n))),T=series[0].d[i].t;
+                    hair.setAttribute('x1',x(T));hair.setAttribute('x2',x(T));hair.setAttribute('visibility','visible');tip.replaceChildren();
+                    const hd=document.createElement('div');hd.textContent=Math.floor(T)+'. '+(Math.round((T%1)*4)+1)+'. negyedév';tip.append(hd);
+                    for(const q of series){const d=document.createElement('div'),k=document.createElement('i'),v=document.createElement('b');k.className='key';k.style.background=q.c;v.textContent=dec(q.d[i][key])+(unit==='%'?'%':' '+unit);d.append(k,v,' '+q.n);tip.append(d)}
+                    tip.style.display='block';tip.style.top='60px';tip.style.left=(x(T)>W/2?x(T)-tip.offsetWidth-14:x(T)+14)+'px'};
+                  s.onpointerleave=()=>{tip.style.display='none';hair.setAttribute('visibility','hidden')};
+                }
+                const C={base:'#7c827d',kits:'#f47230',both:'#257de0'},base=run({});
+                const S=[{n:'Változatlan működés',c:C.base,d:base},{n:'Postázott teszt',c:C.kits,d:run({ref:.4})},{n:'Postázott teszt és több kapacitás',c:C.both,d:run({ref:.4,cap:17000})}];
+                chart('sd-c1','Részvétel a meghívottak arányában','P','%',S,340,40);chart('sd-c2','Várakozás kolonoszkópiára, hónap','wait','hónap',S,340,6);
+                const num=v=>Math.round(v).toLocaleString('hu-HU'),tb=document.getElementById('sd-t');
+                [['','Legmagasabb részvétel','Részvétel 2040-ben','Leghosszabb várakozás','Eltávolított elváltozás 2040-ig'],...S.map(s=>[s.n,Math.max(...s.d.map(d=>d.P)).toFixed(0)+'%',s.d[60].P.toFixed(0)+'%',dec(Math.max(...s.d.map(d=>d.wait)))+' hónap',num(s.d[60].L/1000)+' ezer fő'])].forEach((r,i)=>{const tr=tb.insertRow();r.forEach((v,j)=>{const c=document.createElement(i?'td':'th');c.textContent=v;c.style.paddingTop=c.style.paddingBottom='7px';if(j)c.className='num',c.style.textAlign='right';tr.append(c)})});
+                const $=i=>document.getElementById('sd-'+i);
+                function policy(){
+                  const ref=+$('s1').value,cap=+$('s2').value,inv=+$('s3').value;
+                  $('o1').textContent=ref+'%';$('o2').textContent=num(cap);$('o3').textContent=num(inv);
+                  const d=run({ref:ref/100,cap,invited:inv}),s=[S[0],{n:'Beállított beavatkozás',c:C.both,d}],e=d[60],ceil=cap/(inv*.06)*100;
+                  chart('sd-c3','Részvétel a meghívottak arányában','P','%',s,350,40);chart('sd-c4','Várakozás kolonoszkópiára, hónap','wait','hónap',s,350,6);
+                  $('say').textContent=(ceil>=100?'Ez a kapacitás minden meghívottra elég lenne. ':`Ez a kapacitás legfeljebb ${ceil.toFixed(0)}%-os részvételt bír el. `)+`2040-ben a részvétel ${e.P.toFixed(0)}%, a várakozás ${dec(e.wait)} hónap. Addig ${num(e.L/1000)} ezer embernél távolítanak el elváltozást (változatlan működéssel ${num(base[60].L/1000)} ezernél).`;
+                }
+                ['s1','s2','s3'].forEach(i=>$(i).oninput=policy);policy();
+            })();
 
-    <script>
-      // ---- model ----
-      function run(o) {
-        const c = Object.assign(
-          {
-            invited: 625000,
-            ref: 0.26,
-            pos: 0.1,
-            adh: 0.6,
-            cap: 12000,
-            detect: 0.5,
-            prog: 0.01,
-            cases: 10000,
-            loss: 0.05,
-            adjust: 1,
-            shortest: 1 / 12,
-            dt: 1 / 96,
-            years: 15,
-          },
-          o,
-        );
-        let Q = 800,
-          L = 0,
-          P = 0.26;
-        const out = [],
-          every = Math.round(0.25 / c.dt);
-        for (let i = 0; i <= Math.round(c.years / c.dt); i++) {
-          const wait = Q / (c.cap / 12),
-            referrals = c.invited * P * c.pos * c.adh,
-            done = Math.min(c.cap, Q / c.shortest);
-          const visible = c.cases - c.prog * L,
-            target =
-              (c.ref * (visible / c.cases)) /
-              (1 + c.loss * Math.max(0, wait - 1));
-          if (i % every === 0)
-            out.push({ t: 2025 + i * c.dt, P: P * 100, wait, L });
-          Q += c.dt * (referrals - done);
-          L += c.dt * done * c.detect;
-          P += (c.dt * (target - P)) / c.adjust;
-        }
-        return out;
-      }
-      // ---- charts ----
-      const NS = "http://www.w3.org/2000/svg";
-      function el(n, a, p, t) {
-        const e = document.createElementNS(NS, n);
-        for (const k in a) e.setAttribute(k, a[k]);
-        if (t != null) e.textContent = t;
-        p.append(e);
-        return e;
-      }
-      function chart(id, title, key, unit, series, H, minTop) {
-        const box = document.getElementById(id);
-        box.replaceChildren();
-        const h = document.createElement("h2");
-        h.textContent = title;
-        box.append(h);
-        const W = 710,
-          l = 58,
-          r = 14,
-          t = 12,
-          b = 32,
-          peak = Math.max(
-            minTop,
-            ...series.flatMap((s) => s.d.map((d) => d[key])),
-          );
-        const step =
-            [1, 2, 5, 10, 20, 50, 100].find((s) => peak / s <= 5) || 200,
-          top = Math.ceil(peak / step) * step;
-        const x = (v) => l + ((v - 2025) / 15) * (W - l - r),
-          y = (v) => t + (1 - v / top) * (H - t - b);
-        const s = document.createElementNS(NS, "svg");
-        s.setAttribute("viewBox", `0 0 ${W} ${H}`);
-        s.setAttribute("width", W);
-        s.setAttribute("height", H);
-        s.setAttribute("role", "img");
-        s.setAttribute("aria-label", title + ", 2025 to 2040");
-        box.append(s);
-        for (let v = 0; v <= top; v += step) {
-          el(
-            "line",
-            { x1: l, x2: W - r, y1: y(v), y2: y(v), stroke: "#dfe4e2" },
-            s,
-          );
-          el(
-            "text",
-            { x: l - 10, y: y(v) + 6, "text-anchor": "end", class: "ax" },
-            s,
-            v + (unit === "%" ? "%" : ""),
-          );
-        }
-        for (const v of [2025, 2030, 2035, 2040])
-          el(
-            "text",
-            {
-              x: x(v),
-              y: H - 6,
-              "text-anchor":
-                v === 2025 ? "start" : v === 2040 ? "end" : "middle",
-              class: "ax",
-            },
-            s,
-            v,
-          );
-        for (const q of series) {
-          el(
-            "path",
-            {
-              d: q.d
-                .map(
-                  (d, i) =>
-                    (i ? "L" : "M") +
-                    x(d.t).toFixed(1) +
-                    " " +
-                    y(d[key]).toFixed(1),
-                )
-                .join(""),
-              fill: "none",
-              stroke: q.c,
-              "stroke-width": 3,
-              "stroke-linejoin": "round",
-            },
-            s,
-          );
-          const e = q.d[q.d.length - 1];
-          el(
-            "circle",
-            {
-              cx: x(e.t),
-              cy: y(e[key]),
-              r: 6,
-              fill: q.c,
-              stroke: "#fff",
-              "stroke-width": 2,
-            },
-            s,
-          );
-        }
-        const hair = el(
-            "line",
-            { y1: t, y2: H - b, stroke: "#62675f", visibility: "hidden" },
-            s,
-          ),
-          tip = document.createElement("div");
-        tip.className = "tip";
-        box.append(tip);
-        s.onpointermove = (e) => {
-          const R = s.getBoundingClientRect(),
-            px = ((e.clientX - R.left) / R.width) * W,
-            n = series[0].d.length - 1,
-            i = Math.max(
-              0,
-              Math.min(n, Math.round(((px - l) / (W - l - r)) * n)),
-            ),
-            T = series[0].d[i].t;
-          hair.setAttribute("x1", x(T));
-          hair.setAttribute("x2", x(T));
-          hair.setAttribute("visibility", "visible");
-          tip.replaceChildren();
-          const hd = document.createElement("div");
-          hd.textContent = Math.floor(T) + " Q" + (Math.round((T % 1) * 4) + 1);
-          tip.append(hd);
-          for (const q of series) {
-            const d = document.createElement("div"),
-              k = document.createElement("i"),
-              v = document.createElement("b");
-            k.className = "key";
-            k.style.background = q.c;
-            v.textContent =
-              q.d[i][key].toFixed(1) + (unit === "%" ? "%" : " " + unit);
-            d.append(k, v, " " + q.n);
-            tip.append(d);
-          }
-          tip.style.display = "block";
-          tip.style.top = "60px";
-          tip.style.left =
-            (x(T) > W / 2 ? x(T) - tip.offsetWidth - 14 : x(T) + 14) + "px";
-        };
-        s.onpointerleave = () => {
-          tip.style.display = "none";
-          hair.setAttribute("visibility", "hidden");
-        };
-      }
-      const C = { base: "#7c827d", kits: "#f47230", both: "#257de0" },
-        base = run({});
-      const S = [
-        { n: "No change", c: C.base, d: base },
-        { n: "Mailed kits", c: C.kits, d: run({ ref: 0.4 }) },
-        { n: "Kits and capacity", c: C.both, d: run({ ref: 0.4, cap: 17000 }) },
-      ];
-      chart("c1", "Participation, share of invited", "P", "%", S, 340, 40);
-      chart("c2", "Wait for colonoscopy, months", "wait", "months", S, 340, 6);
-      const num = (v) => Math.round(v).toLocaleString("en-US"),
-        tb = document.getElementById("t1");
-      [
-        [
-          "",
-          "Peak participation",
-          "Participation 2040",
-          "Longest wait",
-          "Lesions removed by 2040",
-        ],
-        ...S.map((s) => [
-          s.n,
-          Math.max(...s.d.map((d) => d.P)).toFixed(0) + "%",
-          s.d[60].P.toFixed(0) + "%",
-          Math.max(...s.d.map((d) => d.wait)).toFixed(1) + " months",
-          num(s.d[60].L / 1000) + ",000",
-        ]),
-      ].forEach((r, i) => {
-        const tr = tb.insertRow();
-        r.forEach((v, j) => {
-          const c = document.createElement(i ? "td" : "th");
-          c.textContent = v;
-          c.style.paddingTop = c.style.paddingBottom = "7px";
-          if (j) ((c.className = "n"), (c.style.textAlign = "right"));
-          tr.append(c);
-        });
-      });
-      const $ = (i) => document.getElementById(i);
-      function policy() {
-        const ref = +$("s1").value,
-          cap = +$("s2").value,
-          inv = +$("s3").value;
-        $("o1").textContent = ref + "%";
-        $("o2").textContent = num(cap);
-        $("o3").textContent = num(inv);
-        const d = run({ ref: ref / 100, cap, invited: inv }),
-          s = [S[0], { n: "Your policy", c: C.both, d }],
-          e = d[60],
-          ceil = (cap / (inv * 0.06)) * 100;
-        chart("c3", "Participation, share of invited", "P", "%", s, 350, 40);
-        chart(
-          "c4",
-          "Wait for colonoscopy, months",
-          "wait",
-          "months",
-          s,
-          350,
-          6,
-        );
-        $("say").textContent =
-          (ceil >= 100
-            ? "This capacity could serve everyone invited. "
-            : `This capacity can keep up with ${ceil.toFixed(0)}% participation. `) +
-          `In 2040 participation is ${e.P.toFixed(0)}%, the wait is ${e.wait.toFixed(1)} months, and ${num(e.L / 1000)},000 people have had lesions removed (${num(base[60].L / 1000)},000 with no change).`;
-      }
-      ["s1", "s2", "s3"].forEach((i) => ($(i).oninput = policy));
-      policy();
-      // ---- slides: arrows, space, swipe, footer ----
-      const sl = [...document.querySelectorAll(".slide")];
-      let cur = 0,
-        fr = 0;
-      const max = (i) =>
-        Math.max(
-          0,
-          ...[...sl[i].querySelectorAll(".f")].map((f) => +f.dataset.f),
-        );
-      function draw() {
-        sl.forEach((s, i) => s.classList.toggle("on", i === cur));
-        sl[cur]
-          .querySelectorAll(".f")
-          .forEach((f) => f.classList.toggle("hide", +f.dataset.f > fr));
-        try {
-          history.replaceState(null, "", "#" + (cur + 1));
-        } catch (e) {}
-      }
-      function go(i, f = 0) {
-        if (i < 0 || i >= sl.length) return;
-        cur = i;
-        fr = f;
-        draw();
-      }
-      const next = () => (fr < max(cur) ? (fr++, draw()) : go(cur + 1)),
-        prev = () =>
-          fr > 0 ? (fr--, draw()) : cur && go(cur - 1, max(cur - 1));
-      sl.forEach((s, i) => {
-        const n = document.createElement("nav");
-        n.setAttribute("aria-label", "Slides");
-        const add = (t, f, on, lab) => {
-          const b = document.createElement("button");
-          b.textContent = t;
-          b.onclick = () => {
-            f();
-            b.blur();
-          };
-          if (on) b.setAttribute("aria-current", "step");
-          if (lab) b.setAttribute("aria-label", lab);
-          n.append(b);
-        };
-        let k = 0;
-        sl.forEach((q, j) => {
-          if (q.dataset.step)
-            add(++k + ". " + q.dataset.step, () => go(j), i === j);
-        });
-        const sp = document.createElement("span");
-        sp.className = "sp";
-        n.append(sp);
-        add("←", prev, 0, "Back");
-        add("→", next, 0, "Next");
-        s.append(n);
-      });
-      addEventListener("keydown", (e) => {
-        if (e.target.matches("input") || e.metaKey || e.ctrlKey || e.altKey)
-          return;
-        if (e.key === " " && e.target.matches("button")) return;
-        if (["ArrowRight", "PageDown", " "].includes(e.key)) {
-          e.preventDefault();
-          next();
-        } else if (["ArrowLeft", "PageUp"].includes(e.key)) {
-          e.preventDefault();
-          prev();
-        } else if (e.key === "Home") go(0);
-        else if (e.key === "End") go(sl.length - 1);
-        else if (e.key === "f") document.documentElement.requestFullscreen?.();
-      });
-      let x0 = null;
-      addEventListener(
-        "touchstart",
-        (e) => (x0 = e.target.matches("input") ? null : e.touches[0].clientX),
-      );
-      addEventListener("touchend", (e) => {
-        if (x0 === null) return;
-        const d = e.changedTouches[0].clientX - x0;
-        if (Math.abs(d) > 60) d < 0 ? next() : prev();
-      });
-      const fit = () =>
-        document.documentElement.style.setProperty(
-          "--s",
-          Math.min(innerWidth / 1600, innerHeight / 900),
-        );
-      addEventListener("resize", fit);
-      fit();
-      go(
-        Math.min(
-          sl.length,
-          Math.max(1, parseInt(location.hash.slice(1)) || 1),
-        ) - 1,
-      );
-    </script>
-  </body>
+            // ---- navigation & scaling ----
+            const slides = [...document.querySelectorAll(".slide")];
+            let cur = 0;
+            function fit() {
+                const s = Math.min(innerWidth / 1600, innerHeight / 900) * 0.96;
+                slides.forEach((el) => (el.style.transform = `scale(${s})`));
+            }
+            // .f elemek: a → gomb lépésenként jeleníti meg őket
+            let frag = 0;
+            const frags = (i) => Math.max(0, ...[...slides[i].querySelectorAll(".f")].map((f) => +f.dataset.f));
+            const reveal = () => slides[cur].querySelectorAll(".f").forEach((f) => f.classList.toggle("hide", +f.dataset.f > frag));
+            function next() {
+                if (frag < frags(cur)) {
+                    frag++;
+                    reveal();
+                } else if (cur < slides.length - 1) show(cur + 1);
+            }
+            function prev() {
+                if (frag > 0) {
+                    frag--;
+                    reveal();
+                } else if (cur > 0) show(cur - 1, true);
+            }
+            function show(i, full) {
+                cur = Math.max(0, Math.min(slides.length - 1, i));
+                frag = full ? frags(cur) : 0;
+                reveal();
+                slides.forEach((s, k) => s.classList.toggle("active", k === cur));
+                history.replaceState(null, "", "#" + (cur + 1));
+            }
+            document.getElementById("prev").onclick = prev;
+            document.getElementById("next").onclick = next;
+            addEventListener("keydown", (e) => {
+                if (e.target.matches?.("input")) return; // a csúszkák saját billentyűi
+                if (["ArrowRight", "PageDown", " "].includes(e.key)) {
+                    e.preventDefault();
+                    next();
+                }
+                if (["ArrowLeft", "PageUp"].includes(e.key)) {
+                    e.preventDefault();
+                    prev();
+                }
+                if (e.key === "Home") show(0);
+                if (e.key === "End") show(slides.length - 1);
+            });
+            addEventListener("resize", fit);
+            fit();
+            show((parseInt(location.hash.slice(1)) || 1) - 1);
+        </script>
+    </body>
 </html>
